@@ -1,6 +1,18 @@
 # Open5GS 5G Lab
 
-A reproducible standalone 5G core lab built around Open5GS, UERANSIM, Prometheus, Grafana, and a local SMTP test inbox. The lab provisions multiple test subscribers, attaches simulated UEs, and exposes operational metrics for the core network.
+## About
+
+This project is a hands-on private 5G lab for learning how a standalone 5G
+network is assembled, tested, and observed. It combines an Open5GS core with
+UERANSIM simulated radio devices and a Prometheus/Grafana monitoring stack, so
+you can follow subscriber registration, PDU sessions, QoS flows, traffic, and
+core health in one place.
+
+It is intended for students, network engineers, and researchers who want a
+repeatable environment for experimenting with 5G core operations without
+dedicated radio hardware. The deployment is local and test-focused; use
+authorized spectrum and test credentials if you connect real equipment.
+
 
 ## What is included
 
