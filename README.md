@@ -1,0 +1,145 @@
+# Open5GS 5G Lab
+
+A reproducible standalone 5G core lab built around Open5GS, UERANSIM, Prometheus, Grafana, and a local SMTP test inbox. The lab provisions multiple test subscribers, attaches simulated UEs, and exposes operational metrics for the core network.
+
+## What is included
+
+- Open5GS standalone 5G deployment definitions
+- UERANSIM gNB and UE configuration
+- Prometheus scraping for AMF, SMF, UPF, and the UE inventory exporter
+- Grafana dashboard with core health, registration, PDU sessions, QoS flows, traffic, resource usage, filters, and subscriber inventory
+- Grafana alert rules for core health and registered UE availability
+- Mailpit for local alert delivery testing
+- A subscriber inventory exporter that never exposes authentication keys
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UE[UERANSIM UEs] --> GNB[UERANSIM gNB]
+    GNB --> AMF[Open5GS AMF]
+    AMF --> SMF[Open5GS SMF]
+    SMF --> UPF[Open5GS UPF]
+    UPF --> DATA[(Data network)]
+    AMF --> PROM[Prometheus]
+    SMF --> PROM
+    UPF --> PROM
+    MONGO[(Open5GS MongoDB)] --> EXP[UE inventory exporter]
+    EXP --> PROM
+    PROM --> GRAF[Grafana]
+    GRAF --> MAIL[Mailpit]
+```
+
+## Prerequisites
+
+- Windows with WSL2 and Ubuntu 22.04
+- Docker Desktop with WSL integration enabled
+- Open5GS and MongoDB
+- UERANSIM gNB and UE binaries
+- `mongosh` available in WSL for the inventory exporter
+
+## Start observability
+
+From the repository directory:
+
+```bash
+cp .env.example .env
+# Fill in the deployment values required by your local Open5GS setup.
+docker compose -f observability-compose.yml up -d
+```
+
+The observability compose file starts:
+
+| Service | Address |
+|---|---|
+| Grafana | http://127.0.0.1:3000 |
+| Prometheus | http://127.0.0.1:9090 |
+| Mailpit inbox | http://127.0.0.1:8025 |
+| Mailpit SMTP | 127.0.0.1:1025 |
+
+Start the Open5GS core with the deployment method used by your host, then start the gNB and UE processes with the matching PLMN, TAC, S-NSSAI, and DNN values.
+
+A multi-UE test can use the lab's configured UERANSIM runner:
+
+```bash
+nr-gnb -c ~/ueransim-run/gnb.yaml
+nr-ue -c ~/ueransim-run/ue.yaml -i 999700000000101 -n 20 -l
+```
+
+The exact gNB and UE paths may differ on another machine.
+
+## Grafana dashboard
+
+Open the [Open5GS Overview dashboard](http://127.0.0.1:3000/d/ad5hc8h/open5gs-overview). It refreshes every 10 seconds and includes:
+
+- AMF, SMF, UPF, and PCF health
+- Registered UEs and active PDU sessions
+- Registration and PDU session success rates
+- Authentication rejects
+- UPF packet traffic and QoS flows
+- AMF CPU and memory
+- PLMN, S-NSSAI, and DNN filters
+- Provisioned UE inventory
+
+The dashboard uses the Prometheus datasource UID configured in
+`grafana/datasources/prometheus_open5gs.yml`.
+
+## Alerts and email testing
+
+Alert rules are provisioned from `grafana/alerting/open5gs-alerts.yml`. Grafana sends test messages to Mailpit through the internal `mailpit:1025` SMTP endpoint.
+
+To test delivery:
+
+1. Open Grafana Alerting and create or edit an Email contact point.
+2. Click **Test**.
+3. Open http://127.0.0.1:8025 and confirm the message.
+
+Mailpit is a local sink; it does not deliver messages to real email addresses.
+
+## UE inventory exporter
+
+The exporter reads subscriber metadata from Open5GS MongoDB and serves Prometheus metrics on 127.0.0.1:9100.
+
+```bash
+/home/wealsy23/5g-observability/ue-exporter/start-exporter.sh
+```
+
+For another checkout, run the equivalent `ue-exporter/start-exporter.sh` path. The startup script is idempotent, writes a PID file, and appends logs locally. The WSL user startup hook restores it when an interactive shell opens.
+
+Exported metrics include:
+
+- `open5gs_subscriber_total`
+- `open5gs_subscriber_info{imsi,imei_sv,sst,dnn,subscriber_status}`
+
+K, OPC, and other authentication secrets are never exported.
+
+## Safe configuration
+
+- Copy `.env.example` to `.env` and keep the populated file local.
+- Private keys, environment files, backups, swap files, and subscriber exports are ignored by Git.
+- Do not commit Open5GS subscriber credentials or private keys.
+- Replace the local Mailpit sink with a real SMTP service only through environment-backed settings.
+
+## Troubleshooting
+
+If a Grafana health panel shows **DOWN**, verify the Prometheus queries directly:
+
+```promql
+up{job="open5gs-amf"}
+up{job="open5gs-smf"}
+up{job="open5gs-upf"}
+```
+
+Each healthy target should return `1`. Refresh the dashboard after Grafana restarts.
+
+If the subscriber inventory is empty, check that MongoDB is reachable from the exporter, then run the exporter startup script and open:
+
+```
+http://127.0.0.1:9100/metrics
+```
+
+For provisioning changes, restart the observability stack:
+
+```bash
+docker compose -f observability-compose.yml up -d
+```
