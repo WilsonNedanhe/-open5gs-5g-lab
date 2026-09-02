@@ -1,0 +1,10 @@
+apiVersion: 1
+
+datasources:
+  - name: Open5Gs
+    uid: PA240B69645956401
+    type: prometheus
+    access: proxy
+    url: http://${METRICS_IP}:${METRICS_BIND_PORT}
+    disableDeletion: false
+    editable: true

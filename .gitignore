@@ -1,0 +1,21 @@
+log/
+**/*.log
+**/*.ctxt
+**/*.pcap
+**/*.db
+**/*.db-shm
+**/*.db-wal
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.bak
+*.swp
+# Runtime state
+**/*.pid
+
+# Local migration exports
+migration/*.json
+migration/*.gz

@@ -1,0 +1,46 @@
+services:
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: 5g-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: 5g-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: 5g-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: "mailpit:1025"
+      GF_SMTP_FROM_ADDRESS: "grafana@open5gs.local"
+      GF_SMTP_FROM_NAME: "Open5GS Grafana"
+      GF_SMTP_SKIP_VERIFY: "true"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - prometheus
+      - mailpit
+
+volumes:
+  prometheus_data:
+  grafana_data:

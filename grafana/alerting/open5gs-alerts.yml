@@ -1,0 +1,115 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: Open5GS Core
+    folder: Open5GS
+    interval: 30s
+    rules:
+      - uid: open5gs-core-down
+        title: Open5GS core component down
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: PA240B69645956401
+            model:
+              editorMode: code
+              expr: min(up{job=~"open5gs-amf|open5gs-smf|open5gs-upf"})
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 1
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - A
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: classic_conditions
+        dashboardUid: ad5hc8h
+        panelId: 1
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        annotations:
+          summary: An Open5GS core component is down
+          description: AMF, SMF, or UPF health is below 1.
+        labels:
+          service: open5gs
+          severity: critical
+      - uid: open5gs-no-registered-ues
+        title: Open5GS has no registered UEs
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: PA240B69645956401
+            model:
+              editorMode: code
+              expr: sum(fivegs_amffunction_rm_registeredsubnbr)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 1
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - A
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: classic_conditions
+        dashboardUid: ad5hc8h
+        panelId: 5
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        annotations:
+          summary: No UEs are currently registered
+          description: The AMF registered UE count has remained below 1.
+        labels:
+          service: open5gs
+          severity: warning
