@@ -1,0 +1,94 @@
+"""Optional end-to-end check using a local Prometheus binary and synthetic NFs."""
+
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+from core_agent.monitor import Monitor
+from core_agent.telemetry import TelemetryError, poll
+
+
+PROMETHEUS = os.getenv("PROMETHEUS_BIN") or shutil.which("prometheus")
+
+
+class Targets(BaseHTTPRequestHandler):
+    def do_GET(self):
+        count = self.server.registered
+        bodies = {
+            "/amf": (
+                f'fivegs_amffunction_rm_registeredsubnbr{{plmnid="test"}} {count}\n'
+                'fivegs_amffunction_rm_reginitreq 4\n'
+                'fivegs_amffunction_rm_reginitsucc 4\n'
+                'fivegs_amffunction_amf_authreject 0\n'
+            ),
+            "/smf": (
+                'fivegs_smffunction_sm_sessionnbr 4\n'
+                'fivegs_smffunction_sm_pdusessioncreationreq 4\n'
+            ),
+            "/upf": (
+                f'fivegs_ep_n3_gtp_indatapktn3upf {time.monotonic():.3f}\n'
+                f'fivegs_ep_n3_gtp_outdatapktn3upf {time.monotonic():.3f}\n'
+            ),
+            "/pcf": 'process_start_time_seconds 1\n',
+        }
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.end_headers()
+        self.wfile.write(bodies[self.path].encode())
+
+    def log_message(self, *args):
+        pass
+
+
+@unittest.skipUnless(PROMETHEUS, "set PROMETHEUS_BIN to test real PromQL")
+class PrometheusIntegration(unittest.TestCase):
+    def test_registration_loss_and_recovery(self):
+        with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Targets) as targets:
+            targets.registered = 0
+            threading.Thread(target=targets.serve_forever, daemon=True).start()
+            config = Path(work) / "prometheus.yml"
+            config.write_text(
+                "global:\n  scrape_interval: 250ms\n  scrape_timeout: 200ms\nscrape_configs:\n"
+                + "".join(
+                    f"  - job_name: open5gs-{nf}\n    metrics_path: /{nf}\n"
+                    f"    static_configs:\n      - targets: ['127.0.0.1:{targets.server_port}']\n"
+                    for nf in ("amf", "smf", "upf", "pcf")
+                )
+            )
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                address = "127.0.0.1:" + str(sock.getsockname()[1])
+            process = subprocess.Popen([
+                PROMETHEUS, f"--config.file={config}", f"--storage.tsdb.path={work}/tsdb",
+                f"--web.listen-address={address}", "--log.level=error",
+            ], cwd=work)
+            try:
+                agent = Monitor(expect_data=True)
+                events = []
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    time.sleep(0.1)
+                    self.assertIsNone(process.poll(), "Prometheus stopped early")
+                    try:
+                        report = agent.observe(poll("http://" + address))
+                    except TelemetryError:
+                        continue
+                    events.extend((e["id"], e["event"]) for e in report["events"])
+                    if "registration" in report["active"]:
+                        targets.registered = 4
+                    if events and report["status"] == "clear":
+                        break
+                self.assertEqual(events, [("registration", "opened"), ("registration", "recovered")])
+                self.assertEqual(report["status"], "clear")
+                self.assertGreater(report["metrics"]["n3_out_pps"], 0)
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+                targets.shutdown()

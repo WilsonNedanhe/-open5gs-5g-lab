@@ -1,0 +1,126 @@
+# Open5GS incident agent
+
+The monitor reads Prometheus, compares the signals with the expected lab workload,
+opens an incident and explains what to check. It watches for evidence that the
+affected function has recovered. It never restarts a service, edits a profile,
+sends UE traffic or executes a model response.
+
+## Run from the repository root
+
+Python 3.10+ is sufficient. Run the replay first, then pick one live mode when
+your lab's Prometheus is reachable.
+
+```bash
+# Offline replay with synthetic metrics and simulated time
+python3 -m core_agent --demo
+
+# One live observation, including a check for at least one registered UE
+python3 -m core_agent --once
+
+# Follow the lab continuously, printing JSON Lines
+python3 -m core_agent --watch --interval 10 --json
+
+# Use during an active, bidirectional traffic test with four expected UEs
+python3 -m core_agent --watch --min-ues 4 --expect-data
+```
+
+The default address is `http://127.0.0.1:9090`. Set `PROMETHEUS_URL` or
+`--prometheus` to a trusted HTTP(S) base URL reachable from the agent.
+A cloud workspace has its own loopback. To observe a separate lab, run the
+agent alongside Prometheus or use an existing private connection. Keep the
+Prometheus API private. The demo needs no connection.
+
+- `--once` exits with 0 when the enabled checks are clear, 1 for an incident
+  and 2 for unknown telemetry or invalid arguments.
+- `--watch` polls every 10 seconds by default. A single observation can open an
+  incident. Repeated failures update the same incident. State lives in the
+  process, so restarting begins a new observation history. Retain the JSON
+  output if you need a timeline.
+- `--min-ues 0` disables the registration floor for an idle lab. Data checks
+  require a positive floor. Enable `--expect-data` only while generating
+  traffic that should have replies. Registered UEs can legitimately be idle.
+- `--demo` uses its own four-UE test with a one-UE registration floor and
+  data checks enabled. It includes a missing poll and a repeated scrape.
+  The replay ends with all five simulated incidents resolved.
+
+## How to interpret an incident
+
+The [runbooks](runbooks.py) contain reviewed, offline summaries from the official
+Open5GS guides. Every opening event includes observations, possible checks, the
+recommended first check, recovery criteria and source links. The following
+thresholds are **lab policy**. Open5GS supplies the diagnostic guidance.
+
+| Scope | Fault evidence | Evidence needed on both recovery observations | Open5GS reference |
+| --- | --- | --- | --- |
+| AMF, SMF, UPF or PCF metrics | The target has `up=0` | The same job has `up=1`. This verifies the metrics endpoint only. | [Metrics with Prometheus, runtime and manual visualization](https://open5gs.org/open5gs/docs/tutorial/04-metrics-prometheus/) and [Services Running](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) |
+| Registration | The AMF count falls below the expected minimum | The count reaches the minimum again. Check NGAP over SCTP, PLMN and TAC if the gNB fails to connect. | [Quickstart, sections 4 and 5](https://open5gs.org/open5gs/docs/guide/01-quickstart/) |
+| Authentication | The AMF reject counter increased in five minutes | Zero increase, at least 60 reject-counter samples in five minutes, a positive initial registration success increase in that window and a registered UE | [UE fails to register](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) |
+| PDU sessions | During a data test the AMF has registered UEs but the SMF has zero sessions | Registered UEs and active sessions. Check the requested DNN and subscriber profile. | [UE connection issues](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) |
+| N3 traffic | During a data test one or both UPF packet rates are zero with sessions active | Positive one-minute rates in both directions with registered UEs and active sessions | [UE has an address but cannot reach the Internet](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) and [UPF forwarding and NAT](https://open5gs.org/open5gs/docs/guide/01-quickstart/#UEInternet) |
+
+**Scope matters.** A recovery event verifies the aggregate observation in the
+table. To verify a particular test UE, confirm registration and PDU session
+establishment in UERANSIM, check that its tunnel exists, then test an approved
+destination through that tunnel. For example, set `LAB_TEST_IP` to a reachable
+lab host and run `ping -I uesimtun0 -c 3 "$LAB_TEST_IP"` on the simulator host
+in the UE's network namespace. Check the AMF, UDM or SMF logs locally to
+confirm a suspected cause. No subscriber identifiers or logs are needed by
+the agent.
+
+The [PromQL adapter](telemetry.py) uses the jobs in
+[the lab scrape configuration](../prometheus-open5gs.yml) and the counters from
+[the Grafana dashboard](../grafana/dashboards/open5gs_overview.json). It assumes
+one target per job, a five-second scrape interval and synchronized clocks.
+Prometheus estimates counter increases, so their values can be fractional.
+If the scrape interval changes, review the 60-sample authentication policy.
+A different Open5GS build may lack some of the lab's metric families.
+
+Missing values, samples older than 30 seconds, unavailable dependencies and
+failed polls prevent verification. Each recovery observation must advance
+every required scrape timestamp. A missing poll or another fault resets the
+confirmation count. A replayed scrape cannot advance it. A `clear` status
+covers only enabled checks. The JSON fields `active`, `unknown` and `waiting`
+show confirmation counts, unavailable checks and unresolved authentication
+evidence respectively. Recovery events include the opening and current values.
+
+## Optional local AI triage
+
+With `--ai-port`, the agent asks a local language model to choose the most
+relevant first check from the incident's Open5GS guidance. It sends only
+aggregate numeric metrics and the relevant runbook to loopback. Direct
+authentication evidence takes priority over model ranking. The model can
+select only a listed check. Deterministic rules own detection and recovery.
+Without a model the same checks run in their documented order. An invalid
+or unavailable model produces `runbook_fallback`.
+
+The cloud smoke test used [Qwen2.5 1.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF)
+and the llama.cpp server. The weights are about 1.1 GB. To reproduce with
+Docker, store the model outside the repository and start the server in a
+separate terminal.
+
+```bash
+model_dir="$HOME/.cache/open5gs-agent"
+mkdir -p "$model_dir"
+model="$model_dir/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+curl -fL https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf -o "$model"
+printf '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  %s\n' "$model" | sha256sum -c - &&
+docker run --rm -p 127.0.0.1:18085:8080 \
+  --mount "type=bind,src=$model,dst=/model.gguf,readonly" \
+  ghcr.io/ggml-org/llama.cpp@sha256:717b514ae769fce39288dcc6eec8f19314d19e8339020881beae7fce03e6928e \
+  -m /model.gguf --alias local --host 0.0.0.0 --port 8080 -c 2048 -t 3 -np 1
+```
+
+Once the model is ready, run `python3 -m core_agent --demo --ai-port 18085`
+or add `--ai-port 18085` to the live monitor. Look for `local_model` in
+`prioritized_by` to confirm the model selected a check.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+If a Prometheus executable is on PATH or supplied via `PROMETHEUS_BIN`, the
+suite also starts an isolated local Prometheus and four synthetic endpoints,
+changes the registration gauge and checks the actual incident lifecycle.
+No live Open5GS deployment or model is needed for the suite.

@@ -23,6 +23,7 @@ authorized spectrum and test credentials if you connect real equipment.
 - Grafana alert rules for core health and registered UE availability
 - Mailpit for local alert delivery testing
 - A subscriber inventory exporter that never exposes authentication keys
+- A read-only 5G agent with Open5GS troubleshooting references and recovery checks
 
 ## Architecture
 
@@ -39,8 +40,24 @@ flowchart LR
     MONGO[(Open5GS MongoDB)] --> EXP[UE inventory exporter]
     EXP --> PROM
     PROM --> GRAF[Grafana]
+    PROM --> AGENT[5G incident agent]
     GRAF --> MAIL[Mailpit]
 ```
+
+## Try the 5G agent
+
+From the repository root, replay a simulated fault sequence with Python 3.10 or newer.
+The demo works offline, including in a cloud workspace without a running 5G core.
+
+```bash
+python3 -m core_agent --demo
+```
+
+The agent explains each incident, links the relevant Open5GS documentation
+and waits for two fresh observations before reporting recovery. With the lab's
+Prometheus running, use `python3 -m core_agent --watch`. See the
+[agent guide](core_agent/README.md) for optional local AI triage, data tests,
+verification criteria and limits.
 
 ## Prerequisites
 

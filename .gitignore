@@ -19,3 +19,7 @@ log/
 # Local migration exports
 migration/*.json
 migration/*.gz
+
+# Python runtime
+__pycache__/
+*.py[cod]

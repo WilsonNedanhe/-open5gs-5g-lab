@@ -1,0 +1,114 @@
+"""Run with python3 -m core_agent --demo, --once, or --watch."""
+
+import argparse
+import json
+import os
+import time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from .monitor import Monitor
+from .telemetry import Snapshot, TelemetryError, poll
+
+
+def demo():
+    """Synthetic snapshots, including a telemetry gap and a repeated scrape."""
+    normal = dict(amf=1, smf=1, upf=1, pcf=1, registered=4, sessions=4,
+                  reg_requests_5m=4, reg_success_5m=4, rejects_5m=0, reject_samples=60,
+                  pdu_requests_5m=4, n3_in_pps=20, n3_out_pps=14)
+    for second, changes in (
+        (0, {}),
+        (10, dict(registered=0, sessions=0, rejects_5m=4, reg_success_5m=0)),
+        (20, None),
+        (330, {}),
+        (340, {}),
+        (350, dict(sessions=0, n3_in_pps=0, n3_out_pps=0)),
+        (360, dict(n3_out_pps=0)),
+        (370, dict(n3_out_pps=0)),
+        (380, {}),
+        (380, {}),
+        (390, {}),
+        (400, dict(upf=0)),
+        (410, {}),
+        (420, {}),
+    ):
+        values = normal | changes if changes is not None else {}
+        yield f"demo +{second}s", Snapshot(values, {key: second + 1 for key in values})
+
+
+def display(report, as_json):
+    if as_json:
+        print(json.dumps(report), flush=True)
+        return
+    print(f"[{report['time']}] {report['status'].upper()}", end="")
+    if report["active"]:
+        print("  " + ", ".join(f"{k} ({v}/2 recovery checks)" for k, v in report["active"].items()), end="")
+    if report["unknown"]:
+        print("  Unknown: " + ", ".join(report["unknown"]), end="")
+    if report["waiting"]:
+        print("  Awaiting positive evidence: " + ", ".join(report["waiting"]), end="")
+    print()
+    if "error" in report:
+        print("  " + report["error"])
+    if report["metrics"]:
+        print("  " + "  ".join(f"{k}={v:g}" for k, v in report["metrics"].items()))
+    for event in report["events"]:
+        if event["event"] == "opened":
+            print(f"  OPENED {event['title']}. {event['meaning']}")
+            print("  Observed: " + ", ".join(f"{k}={v:g}" for k, v in event["evidence"].items()))
+            print(f"  First check ({event['prioritized_by']}): {event['first_check']}")
+            print(f"  Recovery test: {event['recovery']}")
+        else:
+            print(f"  RECOVERED {event['id']} (2 fresh observations). {event['scope']}")
+        print("  Open5GS: " + " ".join(event["sources"]))
+    print(flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--demo", action="store_true", help="Replay a synthetic data test")
+    mode.add_argument("--once", action="store_true", help="Check a single Prometheus snapshot")
+    mode.add_argument("--watch", action="store_true", help="Poll until interrupted")
+    parser.add_argument("--prometheus", default=os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090"))
+    parser.add_argument("--interval", type=int, default=10, help="Seconds between polls")
+    parser.add_argument("--min-ues", type=int, default=1, help="Registration floor, zero disables")
+    parser.add_argument("--expect-data", action="store_true", help="Expect active sessions and bidirectional N3 traffic")
+    parser.add_argument("--ai-port", type=int, help="Use a local llama.cpp server on this port")
+    parser.add_argument("--json", action="store_true", help="Print one JSON object per poll")
+    args = parser.parse_args()
+    if args.interval < 1 or args.min_ues < 0:
+        parser.error("Use a positive interval and a nonnegative registration floor")
+    if args.ai_port is not None and not 1 <= args.ai_port <= 65535:
+        parser.error("Invalid local inference port")
+    if args.demo:
+        monitor = Monitor(expect_data=True, ai_port=args.ai_port)
+        for label, snapshot in demo():
+            display({"time": label, **monitor.observe(snapshot)}, args.json)
+        return 0
+    if args.expect_data and not args.min_ues:
+        parser.error("A data test requires at least one expected UE")
+    url = urlsplit(args.prometheus)
+    if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
+        parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
+
+    monitor = Monitor(args.min_ues, args.expect_data, args.ai_port)
+    while True:
+        report = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        try:
+            snapshot = poll(args.prometheus)
+        except TelemetryError as exc:
+            report["error"] = str(exc)
+            snapshot = Snapshot({}, {})
+        report.update(monitor.observe(snapshot))
+        display(report, args.json)
+        if args.once:
+            return {"clear": 0, "incident": 1, "unknown": 2}[report["status"]]
+        time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
