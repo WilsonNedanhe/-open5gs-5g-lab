@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CoreScope · Open5GS</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap bar">
+      <a class="brand" href="#overview"><img src="/logo.svg" alt="" width="36" height="36">CoreScope</a>
+      <nav aria-label="Primary">
+        <a href="#overview" data-page="overview"><span data-icon="grid"></span>Overview</a>
+        <a href="#incidents" data-page="incidents"><span data-icon="activity"></span>Incidents<span id="badge"></span></a>
+        <a href="#runbooks" data-page="runbooks"><span data-icon="book"></span>Runbooks</a>
+      </nav>
+      <div class="tools">
+        <div id="connection"></div>
+        <button class="icon-btn" data-action="alerts" aria-label="Notifications" title="Notifications"><span data-icon="bell"></span><span id="unread" hidden></span></button>
+        <button class="icon-btn" data-action="settings" aria-label="Monitor settings" title="Monitor settings"><span data-icon="settings"></span></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <h1 id="title">Network overview</h1>
+      <div class="actions">
+        <div class="source">
+          <button id="source" class="button" data-action="sources" aria-expanded="false" aria-controls="sources"></button>
+          <div id="sources" class="menu" hidden></div>
+        </div>
+        <button id="simulation" class="button primary" data-action="simulate"><span data-icon="play"></span>Simulate fault</button>
+      </div>
+    </div>
+    <div id="banner" role="status" hidden></div>
+    <section id="overview">
+      <div id="metrics"></div>
+      <section id="network" class="panel">
+        <div class="section-title">
+          <h2><span data-icon="network"></span>Network topology</h2>
+          <div class="legend">
+            <span><i class="dot healthy"></i>Healthy</span>
+            <span><i class="dot warning"></i>Degraded</span>
+            <span><i class="dot offline"></i>Scrape failed</span>
+            <span id="unknown-key" hidden><i class="dot unknown"></i>Unknown</span>
+            <button data-action="expand" title="Expand topology" aria-label="Expand topology" class="icon-btn"><span data-icon="expand"></span></button>
+          </div>
+        </div>
+        <div id="map" class="canvas"></div>
+      </section>
+      <div class="lower">
+        <section class="panel recent">
+          <div class="section-title">
+            <h2><span data-icon="activity"></span>Recent incidents</h2>
+            <a class="text-link" href="#incidents">View all <span data-icon="right"></span></a>
+          </div>
+          <div id="recent"></div>
+        </section>
+        <section class="panel analysis">
+          <div class="section-title">
+            <h2><span data-icon="sparkle"></span>Agent analysis</h2>
+            <span id="method"></span>
+          </div>
+          <div id="analysis"></div>
+        </section>
+      </div>
+    </section>
+    <section id="incidents" hidden>
+      <div class="filters">
+        <div class="tabs" id="filters"></div>
+        <label class="search"><span data-icon="search"></span><input type="search" id="query" aria-label="Search incidents" placeholder="Search incidents"></label>
+      </div>
+      <div class="panel" id="results"></div>
+    </section>
+    <section id="runbooks" hidden>
+      <div class="filters">
+        <p>Diagnostic checks and recovery criteria for the Open5GS lab.</p>
+        <label class="search"><span data-icon="search"></span><input type="search" id="find" aria-label="Search runbooks" placeholder="Search runbooks"></label>
+      </div>
+      <div class="guides" id="guides"></div>
+    </section>
+    <footer><span>Open5GS &nbsp;·&nbsp; 5G standalone</span><span id="updated"></span></footer>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-top">
+      <h2 id="dialog-title"></h2>
+      <button class="icon-btn" data-action="close" aria-label="Close"><span data-icon="close"></span></button>
+    </div>
+    <div id="body"></div>
+  </dialog>
+  <div id="notice" hidden role="status"></div>
+</body>
+</html>

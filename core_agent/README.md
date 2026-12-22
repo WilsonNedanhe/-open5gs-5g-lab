@@ -5,6 +5,39 @@ opens an incident and explains what to check. It watches for evidence that the
 affected function has recovered. It never restarts a service, edits a profile,
 sends UE traffic or executes a model response.
 
+## CoreScope dashboard
+
+Run `python3 -m core_agent.dashboard` from the repository root and visit
+[http://127.0.0.1:3100](http://127.0.0.1:3100). The interface ships with the
+agent, including its [Inter font and license](web/inter-LICENSE.txt).
+
+- **Demo lab** starts with synthetic metrics, a history of recovered incidents
+  and an open authentication incident. Select a node for its role and metrics.
+  The diagram describes the configured 5G architecture. Its links illustrate
+  interfaces and do not measure individual packets.
+- **Simulate fault** selects a new replay. Use **Simulate recovery** to advance
+  virtual time to a passing observation, then **Confirm next sample** to verify
+  recovery. Each replay uses a separate monitor and deterministic runbook checks.
+- **Incidents** shows the opening evidence, recommended check, confirmation
+  progress and values at recovery. **Runbooks** lists diagnostic steps and links
+  to the Open5GS references.
+- **Live Prometheus** displays a background monitor that starts with the server.
+  A browser refresh never advances verification. Missing telemetry appears as
+  unknown. The server retains 36 samples, all open incidents and up to 64
+  recoveries in memory. Restarting it clears live history.
+
+For a test with ongoing bidirectional traffic, an example server command is
+
+```bash
+python3 -m core_agent.dashboard --prometheus http://127.0.0.1:9090 --expect-data --min-ues 4
+```
+
+The server accepts the same `PROMETHEUS_URL`, `--interval`, `--min-ues`,
+`--expect-data` and optional `--ai-port` settings as the CLI. The model
+prioritizes checks on live incidents when configured. Use `--port` to change
+the dashboard port. The built-in server has no login or TLS. Keep its
+loopback binding unless using an access-controlled private preview or proxy.
+
 ## Run from the repository root
 
 Python 3.10+ is sufficient. Run the replay first, then pick one live mode when

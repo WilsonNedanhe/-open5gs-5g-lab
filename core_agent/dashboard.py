@@ -1,0 +1,184 @@
+"""Serve the read-only CoreScope dashboard and its isolated demo lab."""
+
+import argparse
+import json
+import os
+import threading
+import time
+from collections import deque
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from .monitor import Monitor
+from .runbooks import GUIDES
+from .telemetry import Snapshot, TelemetryError, poll
+
+
+WEB = Path(__file__).parent / "web"
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/dashboard.css": ("dashboard.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/topology.js": ("topology.js", "text/javascript"),
+    "/inter.woff2": ("inter.woff2", "font/woff2"),
+    "/logo.svg": ("logo.svg", "image/svg+xml"),
+}
+
+
+class History:
+    """One observer per source. Browser visits must never count as scrapes."""
+
+    def __init__(self, monitor):
+        self.monitor = monitor
+        self.series = deque(maxlen=36)
+        self.opened = {}
+        self.resolved = deque(maxlen=64)
+
+    def observe(self, snapshot, stamp):
+        report = self.monitor.observe(snapshot)
+        for event in report["events"]:
+            name = event["id"]
+            if event["event"] == "opened":
+                self.opened[name] = {**event, "opened": stamp}
+            else:
+                self.resolved.appendleft({
+                    **self.opened.pop(name), "resolved": stamp,
+                    "after": event["evidence"], "confirmed_at": event["confirmed_at"],
+                })
+        self.series.append({
+            "time": stamp, "metrics": snapshot.values, "count": len(self.opened),
+        })
+        incidents = sorted(self.opened.values(), key=lambda item: -item["opened"])
+        return {
+            "time": stamp, "series": list(self.series),
+            "incidents": incidents + list(self.resolved),
+            "active": report["active"], "unknown": report["unknown"],
+            "waiting": report["waiting"], "status": report["status"],
+        }
+
+
+FAULTS = {
+    "authentication": {"rejects_5m": 6},
+    "registration": {"registered": 0, "sessions": 0, "n3_in_pps": 0, "n3_out_pps": 0},
+    "session": {"sessions": 0, "n3_in_pps": 0, "n3_out_pps": 0},
+    "traffic": {"n3_out_pps": 0},
+    "upf": {"upf": 0},
+    "pcf": {"pcf": 0},
+}
+
+
+def replay(fault, now):
+    """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    history = History(Monitor(expect_data=True))
+    # Earlier faults provide resolved examples without mutating the live monitor.
+    previous = {1: "registration", 5: "session", 11: "traffic", 21: "pcf"}
+    ues = [12, 13, 14, 13, 14, 15, 14, 14, 16, 17, 17, 16, 17, 18, 18, 17, 17, 18,
+           19, 19, 21, 22, 20, 21, 20, 22, 23, 22, 22, 21, 22, 23, 22, 24, 23, 24]
+    sessions = [9, 10, 12, 11, 12, 13, 12, 10, 10, 11, 12, 11, 12, 12, 13, 13, 15, 14,
+                15, 13, 13, 12, 13, 14, 15, 17, 16, 15, 14, 15, 15, 16, 16, 18, 17, 18]
+    traffic = [680, 540, 590, 630, 670, 740, 705, 640, 750, 820, 740, 710, 815, 730, 725, 815,
+               843, 1070, 1040, 942, 985, 862, 790, 810, 934, 960, 1090, 1180, 960, 1000,
+               980, 1014, 1150, 1100, 1218, 1284]
+
+    def frame(index, stamp, problem=None):
+        values = dict(amf=1, smf=1, upf=1, pcf=1, registered=ues[index],
+                      sessions=sessions[index], reg_requests_5m=12, reg_success_5m=6,
+                      reject_samples=60, rejects_5m=0, pdu_requests_5m=7,
+                      n3_in_pps=traffic[index] // 2, n3_out_pps=traffic[index] - traffic[index] // 2)
+        if problem:
+            values.update(FAULTS[problem])
+        if problem == "upf":
+            del values["n3_in_pps"], values["n3_out_pps"]
+        return history.observe(Snapshot(values, dict.fromkeys(values, stamp)), stamp)
+
+    for i in range(len(ues)):
+        current = frame(i, now - (35 - i) * 60, fault if i >= 32 else previous.get(i))
+    return [current, frame(-1, now + 320), frame(-1, now + 330)]
+
+
+class Live:
+    def __init__(self, url, monitor, interval):
+        self.url = url
+        self.history = History(monitor)
+        self.interval = interval
+        self.latest = None
+
+    def refresh(self):
+        try:
+            snapshot = poll(self.url)
+        except TelemetryError:
+            snapshot = Snapshot({}, {})
+        self.latest = self.history.observe(snapshot, int(time.time()))
+
+    def run(self):
+        while True:
+            self.refresh()
+            time.sleep(self.interval)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def respond(self, status, mime, body):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        target = urlsplit(self.path)
+        if target.path in ASSETS:
+            name, mime = ASSETS[target.path]
+            return self.respond(200, mime, (WEB / name).read_bytes())
+
+        live = self.server.live
+        if target.path == "/api/config":
+            data = {
+                "guides": {name: asdict(guide) for name, guide in GUIDES.items()},
+                "interval": live.interval, "expectData": live.history.monitor.expect_data,
+                "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),
+                "faults": list(FAULTS),
+            }
+        elif target.path == "/api/demo":
+            fault = parse_qs(target.query).get("fault", ["authentication"])[0]
+            if fault not in FAULTS:
+                return self.respond(400, "text/plain", b"Unknown demo scenario")
+            data = replay(fault, int(time.time()))
+        elif target.path == "/api/live":
+            data = live.latest
+        else:
+            return self.respond(404, "text/plain", b"Not found")
+        self.respond(200, "application/json", json.dumps(data, allow_nan=False).encode())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=3100)
+    parser.add_argument("--prometheus", default=os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090"))
+    parser.add_argument("--interval", type=int, default=10)
+    parser.add_argument("--min-ues", type=int, default=1)
+    parser.add_argument("--expect-data", action="store_true")
+    parser.add_argument("--ai-port", type=int)
+    args = parser.parse_args()
+    url = urlsplit(args.prometheus)
+    if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
+        parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
+    if args.interval < 1 or args.min_ues < int(args.expect_data):
+        parser.error("Invalid poll interval or registration floor")
+    if args.ai_port is not None and not 1 <= args.ai_port <= 65535:
+        parser.error("Invalid local model port")
+    monitor = Monitor(args.min_ues, args.expect_data, args.ai_port)
+    with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+        server.live = Live(args.prometheus, monitor, args.interval)
+        threading.Thread(target=server.live.run, daemon=True).start()
+        print(f"CoreScope listening on {args.host}:{args.port}", flush=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

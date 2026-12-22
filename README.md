@@ -46,6 +46,18 @@ flowchart LR
 
 ## Try the 5G agent
 
+Launch the **CoreScope** web dashboard with Python 3.10 or newer.
+
+```bash
+python3 -m core_agent.dashboard
+```
+
+Open [CoreScope](http://127.0.0.1:3100) and select **Simulate fault** to
+investigate an incident. Use **Simulate recovery** and **Confirm next sample**
+to see the two checks that verify recovery. The **Demo lab** menu also lets
+you switch to live Prometheus data. See the [dashboard guide](core_agent/README.md#corescope-dashboard)
+for connection settings and the scope of each view.
+
 From the repository root, replay a simulated fault sequence with Python 3.10 or newer.
 The demo works offline, including in a cloud workspace without a running 5G core.
 
