@@ -1,0 +1,122 @@
+# CoreScope cloud lab
+
+Run a standalone 5G core, one simulated gNB and one simulated UE on a
+Linux Docker host. The core runs real Open5GS processes. UERANSIM simulates
+the radio. The UE tests a private data host inside the lab. This test covers
+neither physical radio coverage nor public Internet access.
+
+## Start and verify
+
+Run from the repository root. Use x86-64 Linux with AVX for MongoDB, Python
+3.10+, Docker with BuildKit, and Compose v2.20.2+ with support for health
+check start intervals. This was tested with rootless Docker Engine 29.9.2,
+Compose 2.40.3, 4 vCPUs and 16 GB RAM. Budget at least 15 GB of free disk
+for the first build, especially with Docker's VFS storage driver. The first
+build downloads images and Debian packages. Later builds reuse the cache.
+
+```bash
+./cloud-lab/up.sh
+python3 -m core_agent.dashboard --cloud-lab --interval 5
+```
+
+Open [CoreScope](http://127.0.0.1:3100). The live dashboard is read-only.
+Click **UE → N6** to inspect the test path, or **Incidents** to compare
+opening and recovery evidence. Demo simulations run separately. Restarting
+the dashboard clears its in-memory history.
+
+The script runs `docker compose -f cloud-lab/compose.yaml up -d --build`,
+then waits up to 180 seconds for two complete observations. Both must follow
+the start of the check. Each required timestamp must advance. The check
+requires four successful Open5GS scrapes, a registered UE, an active session,
+no observed authentication rejects in the available five-minute window,
+positive N3 rates in both directions and a working UE-to-N6 probe. Missing
+measurements or a failed poll interrupt the sequence. A timeout exits with
+code 1 and leaves the lab running for diagnosis.
+
+To inspect an existing lab or wait longer on a slow host, run
+
+```bash
+python3 -m core_agent --once --cloud-lab --json
+python3 -m core_agent.labcheck --timeout 300
+docker compose -f cloud-lab/compose.yaml ps -a
+docker compose -f cloud-lab/compose.yaml logs --tail 80 core
+```
+
+If port 9090 is occupied, export `LAB_PROM_PORT=19090` and
+`PROMETHEUS_URL=http://127.0.0.1:19090` before starting both the lab and
+the agent. Only Prometheus publishes a Docker port, bound to host loopback.
+Keep the dashboard on loopback or behind an authenticated private proxy.
+
+## What the measurements cover
+
+| Segment | Implementation | Evidence |
+| --- | --- | --- |
+| Access | UERANSIM 3.2.7 with PLMN 999/70, TAC 1, SST 1 and DNN `internet` | gNB completes NG Setup with AMF over N2/SCTP |
+| Core | Open5GS 2.7.6 with NRF, SCP, AUSF, UDM, UDR, PCF, BSF, NSSF, UPF, SMF and AMF | AMF registration and SMF session gauges, authentication counters, four metrics endpoints |
+| N3 | Dedicated veth pair between the gNB and UPF sides, separate from N2 | One-minute rates from RX and TX packet counters on the UPF side |
+| Data path | UE namespace → `uesimtun0` → gNB → N3/GTP-U → UPF → `ogstun` → private N6 host at `192.0.2.2` | ICMP echo result and measurement time, sampled by Prometheus every five seconds |
+
+The UE network namespace has no default route. The gNB and data host also
+have separate namespaces. This prevents a local kernel shortcut between the
+UE and the data host. After the first tunnel gets an IPv4 address, the lab
+sends one echo request, waits for a reply or timeout, sleeps two seconds
+and repeats. A missing probe is unknown. Each recovery needs two new successful
+observations. A stale file served over HTTP cannot confirm recovery.
+
+The native N3 packet increments are disabled in
+[Open5GS v2.7.6 gtp-path.c](https://github.com/open5gs/open5gs/blob/v2.7.6/src/upf/gtp-path.c).
+Cloud mode measures interface packets, including any control packets on that
+link. The rate is aggregate and may remain positive briefly after a failure.
+The UE echo checks the data path independently. Other agent modes retain
+their original Open5GS counter queries. See the [agent runbooks](../core_agent/README.md#how-to-interpret-an-incident)
+and [Open5GS troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/).
+
+## Optional recovery drill
+
+Start with a working lab and leave CoreScope open in live mode. This command
+**recreates the lab guest**. Expect a short metrics interruption during boot.
+
+```bash
+LAB_N6_DRILL=1 docker compose -f cloud-lab/compose.yaml up -d --no-deps --force-recreate core
+```
+
+After 12 successful pings, the private data host ignores echo requests for
+25 seconds. Registration and the PDU session should remain active. Look for
+**UE to N6 echo test failed**, then **Verifying** and **Recovered**. Inspect
+the incident to see the recorded metrics and suggested checks. The timer
+in the test fixture restores replies. The agent observes the result and
+never changes network configuration. The drill repeats on each boot of
+that container. Return to normal operation by running
+
+```bash
+./cloud-lab/up.sh
+```
+
+## Isolation, troubleshooting and shutdown
+
+- A software-emulated Linux guest provides SCTP, TUN and network namespaces.
+  QEMU uses two virtual CPUs and 1536 MiB of RAM. The core container runs
+  as UID 65534 with all capabilities dropped. No KVM, privileged container,
+  host kernel module change or host TUN device is required.
+- Images are pinned by digest. The Debian kernel and QEMU packages follow
+  Bookworm updates at build time. MongoDB 7.0.14 and Prometheus 3.5.0
+  run outside the guest. Only the metrics collector also joins the monitor
+  network. This deployment uses a separate Compose project and leaves the
+  original lab's configuration and subscriber database untouched.
+- The seed service should exit with code 0. It creates a single test profile
+  with random authentication material and reuses the saved subscriber on
+  subsequent starts. Protect the `subscribers` and `profile` volumes. Core
+  logs can include test identifiers. Never use production subscriber data.
+- If startup stalls, inspect the [Prometheus targets](http://127.0.0.1:9090/targets)
+  and core logs. Look for successful NG Setup, initial registration,
+  PDU session establishment and `LAB: UE to N6 echo success=1`. The lab
+  and agent assume synchronized clocks. An old or future probe timestamp
+  makes the result unknown. Rerun the startup script after a workspace wake
+  if the containers did not resume.
+- Stop the dashboard with Ctrl+C. Stop the lab with the following command.
+  It preserves the subscriber and profile volumes. Adding `--volumes` would
+  delete the saved test subscriber and credentials.
+
+```bash
+docker compose -f cloud-lab/compose.yaml down
+```

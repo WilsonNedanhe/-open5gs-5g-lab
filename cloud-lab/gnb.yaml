@@ -1,0 +1,14 @@
+mcc: '999'
+mnc: '70'
+nci: '0x0000000100'
+idLength: 32
+tac: 1
+linkIp: 198.18.0.1
+ngapIp: 198.18.0.6
+gtpIp: 198.18.0.10
+amfConfigs:
+  - address: 198.18.0.5
+    port: 38412
+slices:
+  - sst: 1
+ignoreStreamIds: true

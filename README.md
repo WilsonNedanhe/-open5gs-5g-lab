@@ -23,6 +23,23 @@ authorized spectrum and test credentials if you connect real equipment.
 - Grafana alert rules for core health and registered UE availability
 - Mailpit for local alert delivery testing
 - A subscriber inventory exporter that never exposes authentication keys
+- A read-only 5G agent with Open5GS troubleshooting references and recovery checks
+- An [isolated cloud lab](cloud-lab/README.md) with live Open5GS telemetry and a UE-to-N6 test
+
+## Start the cloud lab
+
+On an x86-64 Linux Docker host with AVX, Compose and Python 3.10+, run
+
+```bash
+./cloud-lab/up.sh
+python3 -m core_agent.dashboard --cloud-lab --interval 5
+```
+
+Open [CoreScope](http://127.0.0.1:3100) to see the live session, N3 traffic
+and the private N6 echo result. The startup check waits for two fresh passes.
+The [cloud lab guide](cloud-lab/README.md) covers resources, an optional
+recovery drill and shutdown. This deployment runs separately from the
+original lab below.
 
 ## Architecture
 
@@ -39,8 +56,36 @@ flowchart LR
     MONGO[(Open5GS MongoDB)] --> EXP[UE inventory exporter]
     EXP --> PROM
     PROM --> GRAF[Grafana]
+    PROM --> AGENT[5G incident agent]
     GRAF --> MAIL[Mailpit]
 ```
+
+## Try the 5G agent
+
+Launch the **CoreScope** web dashboard with Python 3.10 or newer.
+
+```bash
+python3 -m core_agent.dashboard
+```
+
+Open [CoreScope](http://127.0.0.1:3100) and select **Simulate fault** to
+investigate an incident. Use **Simulate recovery** and **Confirm next sample**
+to see the two checks that verify recovery. The **Demo lab** menu also lets
+you switch to live Prometheus data. See the [dashboard guide](core_agent/README.md#corescope-dashboard)
+for connection settings and the scope of each view.
+
+From the repository root, replay a simulated fault sequence with Python 3.10 or newer.
+The demo works offline, including in a cloud workspace without a running 5G core.
+
+```bash
+python3 -m core_agent --demo
+```
+
+The agent explains each incident, links the relevant Open5GS documentation
+and waits for two fresh observations before reporting recovery. With the lab's
+Prometheus running, use `python3 -m core_agent --watch`. See the
+[agent guide](core_agent/README.md) for optional local AI triage, data tests,
+verification criteria and limits.
 
 ## Prerequisites
 
