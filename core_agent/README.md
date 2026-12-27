@@ -26,6 +26,12 @@ agent, including its [Inter font and license](web/inter-LICENSE.txt).
   unknown. The server retains 36 samples, all open incidents and up to 64
   recoveries in memory. Restarting it clears live history.
 
+For the [isolated cloud lab](../cloud-lab/README.md), start the lab first and
+run `python3 -m core_agent.dashboard --cloud-lab --interval 5`. The dashboard
+opens in **Live Prometheus**. Select **UE → N6** for the echo result and
+**N3 traffic** for the packet counter source. The lab generates this traffic
+independently of the read-only monitor. **Demo lab** remains available.
+
 For a test with ongoing bidirectional traffic, an example server command is
 
 ```bash
@@ -55,6 +61,10 @@ python3 -m core_agent --watch --interval 10 --json
 
 # Use during an active, bidirectional traffic test with four expected UEs
 python3 -m core_agent --watch --min-ues 4 --expect-data
+
+# Check the bundled cloud lab with its dedicated N3 counters and N6 probe
+python3 -m core_agent --once --cloud-lab --json
+python3 -m core_agent.labcheck --timeout 180
 ```
 
 The default address is `http://127.0.0.1:9090`. Set `PROMETHEUS_URL` or
@@ -90,6 +100,7 @@ thresholds are **lab policy**. Open5GS supplies the diagnostic guidance.
 | Authentication | The AMF reject counter increased in five minutes | Zero increase, at least 60 reject-counter samples in five minutes, a positive initial registration success increase in that window and a registered UE | [UE fails to register](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) |
 | PDU sessions | During a data test the AMF has registered UEs but the SMF has zero sessions | Registered UEs and active sessions. Check the requested DNN and subscriber profile. | [UE connection issues](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) |
 | N3 traffic | During a data test one or both UPF packet rates are zero with sessions active | Positive one-minute rates in both directions with registered UEs and active sessions | [UE has an address but cannot reach the Internet](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) and [UPF forwarding and NAT](https://open5gs.org/open5gs/docs/guide/01-quickstart/#UEInternet) |
+| UE to N6 (`--cloud-lab`) | The simulated UE's last tunnel echo failed | Two distinct successful measurements to the private lab host | [UE connection issues](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) and [UPF forwarding](https://open5gs.org/open5gs/docs/guide/01-quickstart/#UEInternet) |
 
 **Scope matters.** A recovery event verifies the aggregate observation in the
 table. To verify a particular test UE, confirm registration and PDU session
@@ -154,6 +165,6 @@ python3 -m unittest discover -s tests -v
 ```
 
 If a Prometheus executable is on PATH or supplied via `PROMETHEUS_BIN`, the
-suite also starts an isolated local Prometheus and four synthetic endpoints,
-changes the registration gauge and checks the actual incident lifecycle.
+suite also starts an isolated local Prometheus, four synthetic NF endpoints
+and a test probe. It checks registration recovery and stale probe handling.
 No live Open5GS deployment or model is needed for the suite.

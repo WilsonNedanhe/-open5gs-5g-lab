@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: open5gs-amf
+    static_configs:
+      - targets: ["core:9091"]
+        labels: {network_function: AMF}
+  - job_name: open5gs-smf
+    static_configs:
+      - targets: ["core:9092"]
+        labels: {network_function: SMF}
+  - job_name: open5gs-upf
+    static_configs:
+      - targets: ["core:9093"]
+        labels: {network_function: UPF}
+  - job_name: open5gs-pcf
+    static_configs:
+      - targets: ["core:9094"]
+        labels: {network_function: PCF}
+  - job_name: corescope-probe
+    fallback_scrape_protocol: PrometheusText0.0.4
+    static_configs:
+      - targets: ["core:9095"]

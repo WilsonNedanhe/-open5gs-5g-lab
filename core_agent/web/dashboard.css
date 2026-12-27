@@ -225,3 +225,17 @@ dialog.wide{width:96vw}
 .legend #unknown-key{order:-1}
 @media (max-width:680px){.legend{column-gap:12px;row-gap:7px}.legend #unknown-key{order:0}}
 @media (max-width:385px){.source .menu{max-width:88vw}.actions{gap:7px}.actions .button{padding:0 9px;gap:5px}}
+#probe{color:#48516b;font-size:13px}
+@media(max-width:840px){
+  .actions{flex-wrap:wrap}
+  .heading:has(#probe:not([hidden])){align-items:flex-start;flex-direction:column}
+}
+@media(max-width:480px){
+  .actions:has(#probe:not([hidden])){position:relative}
+  #probe:not([hidden])+.source{position:static}
+  #probe,#probe:not([hidden])+.source .button{font-size:12px;padding:0 9px;gap:6px}
+  #probe:not([hidden])+.source .menu{right:0;left:auto}
+}
+@media(max-width:350px){
+  #probe,#probe:not([hidden])+.source,#probe:not([hidden])+.source .button{width:100%;justify-content:center}
+}

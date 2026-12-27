@@ -37,6 +37,12 @@ class Targets(BaseHTTPRequestHandler):
                 f'fivegs_ep_n3_gtp_outdatapktn3upf {time.monotonic():.3f}\n'
             ),
             "/pcf": 'process_start_time_seconds 1\n',
+            "/probe": (
+                f'corescope_n3_rx_packets_total {time.monotonic():.3f}\n'
+                f'corescope_n3_tx_packets_total {time.monotonic():.3f}\n'
+                'corescope_ue_n6_success 1\n'
+                f'corescope_ue_n6_checked_seconds {self.server.measured}\n'
+            ),
         }
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; version=0.0.4")
@@ -52,6 +58,7 @@ class PrometheusIntegration(unittest.TestCase):
     def test_registration_loss_and_recovery(self):
         with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Targets) as targets:
             targets.registered = 0
+            targets.measured = int(time.time()) - 2
             threading.Thread(target=targets.serve_forever, daemon=True).start()
             config = Path(work) / "prometheus.yml"
             config.write_text(
@@ -61,6 +68,8 @@ class PrometheusIntegration(unittest.TestCase):
                     f"    static_configs:\n      - targets: ['127.0.0.1:{targets.server_port}']\n"
                     for nf in ("amf", "smf", "upf", "pcf")
                 )
+                + "  - job_name: corescope-probe\n    metrics_path: /probe\n"
+                + f"    static_configs:\n      - targets: ['127.0.0.1:{targets.server_port}']\n"
             )
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
@@ -88,6 +97,21 @@ class PrometheusIntegration(unittest.TestCase):
                 self.assertEqual(events, [("registration", "opened"), ("registration", "recovered")])
                 self.assertEqual(report["status"], "clear")
                 self.assertGreater(report["metrics"]["n3_out_pps"], 0)
+                self.assertNotIn("n6_success", report["metrics"])
+
+                # A new scrape of an unchanged probe file must preserve its
+                # original measurement time, including for the N3 counters.
+                cloud = poll("http://" + address, cloud_lab=True)
+                self.assertEqual(cloud.values["n6_success"], 1)
+                for key in ("n6_success", "n3_in_pps", "n3_out_pps"):
+                    self.assertEqual(cloud.stamps[key], targets.measured)
+                targets.measured -= 60
+                deadline = time.monotonic() + 4
+                while "n6_success" in cloud.values and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                    cloud = poll("http://" + address, cloud_lab=True)
+                self.assertEqual(cloud.values["upf"], 1)
+                self.assertTrue({"n6_success", "n3_in_pps", "n3_out_pps"}.isdisjoint(cloud.values))
             finally:
                 process.terminate()
                 process.wait(timeout=5)

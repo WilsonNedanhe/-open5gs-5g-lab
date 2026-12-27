@@ -29,7 +29,7 @@ const icon = (name,size=18) => `<svg aria-hidden="true" width="${size}" height="
 const el = id => document.getElementById(id)
 document.querySelectorAll("[data-icon]").forEach(e => e.innerHTML=icon(e.dataset.icon,20))
 
-const functions={registration:"amf", authentication:"amf", session:"smf", traffic:"upf"}
+const functions={registration:"amf", authentication:"amf", session:"smf", traffic:"upf", reachability:"dn"}
 const nf = key => functions[key] || key
 const metricInfo = {
   registered:["Registered UEs","phone","purple","UEs registered at the AMF"],
@@ -37,7 +37,7 @@ const metricInfo = {
   traffic:["N3 traffic","traffic","teal","Combined inbound and outbound packet rate at the UPF"],
   count:["Active incidents","warn","orange","Incidents awaiting two positive recovery observations"],
 }
-const labels={amf:"AMF scrape",smf:"SMF scrape",upf:"UPF scrape",pcf:"PCF scrape",
+const labels={n6_success:"UE to N6 echo · 1 = reply",amf:"AMF scrape",smf:"SMF scrape",upf:"UPF scrape",pcf:"PCF scrape",
   rejects_5m:"Authentication rejects · 5 min",reg_success_5m:"Successful registrations · 5 min",
   reg_requests_5m:"Registration requests · 5 min", registered:"Registered UEs",
   sessions:"Active PDU sessions",pdu_requests_5m:"PDU requests · 5 min",
@@ -55,6 +55,7 @@ const mobile = matchMedia("(max-width: 680px)")
 let config, data, frames, step=0, scenario="authentication", source="demo", filter="all"
 let dialog=null, fetching=0, notified="", noticeTimer, offline=false
 const live=()=>source==="live"
+const cloud=()=>live() && config.cloudLab
 const metrics=()=>data?.series.at(-1).metrics || {}
 const statuses=()=> {
   const m=metrics(), states={}
@@ -136,7 +137,8 @@ const describe = e => {
     case "authentication": return `The AMF recorded ${num(v.rejects_5m)} authentication rejects over five minutes.`
     case "registration": return `The AMF reported ${num(v.registered)} registered UEs, below the minimum of ${num(v.minimum_ues)}.`
     case "session": return `The SMF reported no active sessions while ${num(v.registered)} UEs were registered during a data test.`
-    case "traffic": return `The UPF reported ${num(v.n3_in_pps)} packets/s inbound and ${num(v.n3_out_pps)} outbound with ${num(v.sessions)} sessions active.`
+    case "traffic": return `The N3 link showed ${num(v.n3_in_pps)} packets/s inbound and ${num(v.n3_out_pps)} outbound with ${num(v.sessions)} sessions active.`
+    case "reachability": return v.sessions ? "Registration and the PDU session were active when the UE echo test failed." : e.meaning
     default: return e.meaning
   }
 }
@@ -147,8 +149,11 @@ function analysis(unavailable) {
   if(unavailable){
     content="<h3>Awaiting telemetry</h3><p>Prometheus has no usable samples. Existing incidents stay open until fresh evidence returns.</p>"
   }else if(!item || item.resolved){
+    const summary=cloud() && data.status==="clear" ?
+      "The simulated UE reached 192.0.2.2 through its PDU session. The dedicated N3 link is carrying packets in both directions." :
+      "The agent is watching for changes to the configured lab signals."
     content=`<h3>${data.unknown.length?"Some checks are unavailable":item?"Recovery verified":"No active incidents"}</h3>
-      <p>${item?item.recovery:"The agent is watching for changes to the configured lab signals."}</p>
+      <p>${item?item.recovery:summary}</p>
       ${item?detailsLink(item):""}`
   }else{
     label=item.prioritized_by==="local_model"?"Local AI":"Open5GS"
@@ -193,7 +198,7 @@ function investigation(e){
   if(!e) return ["History",empty("This incident is no longer in recent history.")]
   const score=e.resolved?2:data.active[e.id]
   const blocked=!e.resolved && data.unknown.includes(e.id)
-  const method={local_model:"Local AI",authentication_evidence:"Authentication evidence",runbook:"Runbook",runbook_fallback:"Runbook fallback"}[e.prioritized_by]
+  const method={local_model:"Local AI",authentication_evidence:"Authentication evidence",session_evidence:"Session evidence",runbook:"Runbook",runbook_fallback:"Runbook fallback"}[e.prioritized_by]
   return [e.title,`
     <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${time(e.opened)}</div>
     <p>${e.meaning}</p>
@@ -223,20 +228,25 @@ function detail(type,id) {
   if(type==="expand") return ["Network topology",`<div class="canvas expanded">${topology(statuses(), mobile.matches)}</div>`]
   if(type==="node") {
     const [name,description,role]=nodes[id], state=statuses()[id]
+    const probe=cloud() && ["ue","dn"].includes(id)
+    const keys=probe?[...nodeMetrics[id],"n6_success"]:nodeMetrics[id]
     const related=data.incidents.filter(e=>nf(e.id)===id)
     const displayed={warning:"Degraded",healthy:"Healthy",offline:"Metrics down",unknown:"Unknown"}
     return [name+" · "+description,`
       ${state?`<div class="inline"><i class="dot ${state}"></i>${displayed[state]}</div>`:""}
       <p>${role}</p>
-      ${state?"":hint("This endpoint provides context. The lab observes it indirectly through core metrics.")}
+      ${probe?hint("A simulated UE sends ICMP echo requests through uesimtun0 to the private N6 host at 192.0.2.2. This tests the lab path only."):
+        state?"":hint("This endpoint provides context. The lab observes it indirectly through core metrics.")}
       <h4>${state?"Current metrics":"Related core metrics"}</h4>
-      ${evidence(Object.fromEntries(nodeMetrics[id].map(k=>[k,metrics()[k]])))}
+      ${evidence(Object.fromEntries(keys.map(k=>[k,metrics()[k]])))}
       ${state?'<p>A scrape value of 1 means Prometheus reached the metrics endpoint. A value of 0 indicates a failed scrape.</p>':""}
       ${related.length?`<h4>Recent incidents</h4>${alerts(related)}`:""}`]
   }
   if(type==="metric"){
     const [title,,color,desc]=metricInfo[id]
-    return [title,`<p>${desc}</p>
+    const about=id==="traffic" && cloud() ?
+      "Combined RX and TX packet rates on the dedicated N3 link at the UPF, averaged over one minute. These are interface counters." : desc
+    return [title,`<p>${about}</p>
       <div class="large-plot ${color}"><strong>${num(value(data.series.at(-1),id))}${id==="traffic"?" pkt/s":""}</strong>
       ${chart(id,true)||empty("Awaiting more samples")}
       <div class="axis"><span>${time(data.series[0].time)}</span><span>${time(data.time)}</span></div></div>
@@ -250,6 +260,7 @@ function detail(type,id) {
       ["Monitoring",live()?`Every ${config.interval} seconds`:"Simulated time"],
       ["Minimum registered UEs",live()?config.minUEs:1],
       ["Session and traffic checks",!live()||config.expectData?"Enabled":"Disabled"],
+      ["UE to N6 probe",cloud()?"Enabled":"Disabled"],
       ["Triage",live()&&config.model?"Local model with fallback":"Open5GS runbooks"],
       ["Recovery confirmation","2 fresh observations"],
     ].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
@@ -313,6 +324,12 @@ function render(){
   el("source").innerHTML=icon(live()?"database":"flask")+ (live()?"Live Prometheus":"Demo lab") + icon("down",15)
   el("sources").innerHTML=sourceChoices()
   el("simulation").hidden=live()
+  el("probe").hidden=!cloud()
+  if(cloud()){
+    const result=metrics().n6_success
+    const [state,message]=result==null?["unknown","Unknown"]:result?["healthy","Passing"]:["warning","Failed"]
+    el("probe").innerHTML=`<i class="dot ${state}"></i>UE → N6 · ${message}`
+  }
   el("updated").textContent=(live()?"Last poll · ":"Simulation time · ")+time(data.time)
   el("banner").hidden=!live() || (!unavailable && !data.unknown.length)
   el("banner").textContent=unavailable?
@@ -340,7 +357,11 @@ async function load(mode,fault=scenario){
   try{
     const next=await get(mode==="live"?"/api/live":"/api/demo?fault="+fault)
     if(ticket!==fetching) return
-    if(mode==="live" && !next) {notify("Waiting for the first live poll"); return}
+    if(mode==="live" && !next) {
+      notify("Waiting for the first live poll")
+      setTimeout(()=>{if(ticket===fetching) load("live")},1200)
+      return
+    }
     source=mode
     offline=false
     if(live()) data=next
@@ -362,7 +383,7 @@ function menu(open){
 document.addEventListener("click",async event=>{
   const target=event.target.closest("[data-action]")
   if(!event.target.closest(".source"))menu(false)
-  if(!target) return
+  if(!target || !data) return
   const {action,id}=target.dataset
   if(action==="sources"){menu(el("sources").hidden);return}
   if(action==="close"){closeDialog();return}
@@ -418,7 +439,8 @@ navigate()
 try{
   config=await get("/api/config")
   runbooks()
-  await load("demo")
+  if(config.cloudLab) source="live"
+  await load(source)
   setInterval(()=>{if(live()||offline) load(source)},config.interval*1000)
 }catch{
   el("banner").hidden=false

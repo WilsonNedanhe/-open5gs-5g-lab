@@ -15,9 +15,11 @@ class Incident:
 
 
 class Monitor:
-    def __init__(self, min_ues: int = 1, expect_data: bool = False, ai_port: int | None = None):
+    def __init__(self, min_ues: int = 1, expect_data: bool = False,
+                 ai_port: int | None = None, *, cloud_lab: bool = False):
         self.min_ues = min_ues
-        self.expect_data = expect_data
+        self.cloud_lab = cloud_lab
+        self.expect_data = expect_data or cloud_lab
         self.ai_port = ai_port
         self.active: dict[str, Incident] = {}
 
@@ -55,6 +57,11 @@ class Monitor:
 
         if not self.expect_data:
             return
+        if self.cloud_lab:
+            if "n6_success" not in values:
+                yield "reachability", "unknown", ()
+            else:
+                yield "reachability", "pass" if values["n6_success"] else "fault", ("n6_success",)
         session = ("amf", "registered", "smf", "sessions")
         sessions = values.get("sessions") if values.get("smf") == 1 else None
         if not registered or sessions is None:
@@ -77,6 +84,12 @@ class Monitor:
         # Prefer direct evidence over a model's ranking of plausible causes.
         if name == "registration" and values.get("rejects_5m", 0) > 0:
             index, method = 2, "authentication_evidence"
+        elif (name == "reachability" and values.get("amf") and values.get("smf")
+              and values.get("registered") and values.get("sessions")):
+            # Keep the control-plane context without requiring it as proof
+            # that a subsequent echo received a reply.
+            evidence.update(registered=values["registered"], sessions=values["sessions"])
+            index, method = 1, "session_evidence"
         elif self.ai_port:
             try:
                 index = prioritize(guide, values, self.ai_port)

@@ -24,6 +24,22 @@ authorized spectrum and test credentials if you connect real equipment.
 - Mailpit for local alert delivery testing
 - A subscriber inventory exporter that never exposes authentication keys
 - A read-only 5G agent with Open5GS troubleshooting references and recovery checks
+- An [isolated cloud lab](cloud-lab/README.md) with live Open5GS telemetry and a UE-to-N6 test
+
+## Start the cloud lab
+
+On an x86-64 Linux Docker host with AVX, Compose and Python 3.10+, run
+
+```bash
+./cloud-lab/up.sh
+python3 -m core_agent.dashboard --cloud-lab --interval 5
+```
+
+Open [CoreScope](http://127.0.0.1:3100) to see the live session, N3 traffic
+and the private N6 echo result. The startup check waits for two fresh passes.
+The [cloud lab guide](cloud-lab/README.md) covers resources, an optional
+recovery drill and shutdown. This deployment runs separately from the
+original lab below.
 
 ## Architecture
 

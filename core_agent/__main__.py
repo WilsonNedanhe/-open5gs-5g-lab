@@ -74,6 +74,7 @@ def main():
     parser.add_argument("--interval", type=int, default=10, help="Seconds between polls")
     parser.add_argument("--min-ues", type=int, default=1, help="Registration floor, zero disables")
     parser.add_argument("--expect-data", action="store_true", help="Expect active sessions and bidirectional N3 traffic")
+    parser.add_argument("--cloud-lab", action="store_true", help="Use lab N3 link counters and verify UE-to-N6 reachability")
     parser.add_argument("--ai-port", type=int, help="Use a local llama.cpp server on this port")
     parser.add_argument("--json", action="store_true", help="Print one JSON object per poll")
     args = parser.parse_args()
@@ -81,22 +82,24 @@ def main():
         parser.error("Use a positive interval and a nonnegative registration floor")
     if args.ai_port is not None and not 1 <= args.ai_port <= 65535:
         parser.error("Invalid local inference port")
+    if args.demo and args.cloud_lab:
+        parser.error("Cloud lab checks require --once or --watch")
     if args.demo:
         monitor = Monitor(expect_data=True, ai_port=args.ai_port)
         for label, snapshot in demo():
             display({"time": label, **monitor.observe(snapshot)}, args.json)
         return 0
-    if args.expect_data and not args.min_ues:
+    if (args.expect_data or args.cloud_lab) and not args.min_ues:
         parser.error("A data test requires at least one expected UE")
     url = urlsplit(args.prometheus)
     if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
         parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
 
-    monitor = Monitor(args.min_ues, args.expect_data, args.ai_port)
+    monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
     while True:
         report = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         try:
-            snapshot = poll(args.prometheus)
+            snapshot = poll(args.prometheus, cloud_lab=args.cloud_lab)
         except TelemetryError as exc:
             report["error"] = str(exc)
             snapshot = Snapshot({}, {})

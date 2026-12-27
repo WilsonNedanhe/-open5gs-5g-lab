@@ -67,13 +67,23 @@ GUIDES = {
     ),
     "traffic": Guide(
         "Missing N3 traffic during a data test",
-        "The SMF has active sessions but the UPF reports no packets in at least one direction on N3.",
+        "The SMF has active sessions but N3 counters show no packets in at least one direction.",
         (
             "Confirm the test is sending traffic through the UE tunnel and check the gNB and UPF GTP-U addresses.",
             "For missing replies, inspect forwarding, NAT and firewall rules on the UPF host.",
             "If the simulator shares the UPF host, check network namespace isolation and the return route.",
         ),
         "Both N3 packet rates are positive with an active session. Verify end-to-end reachability separately from the UE tunnel.",
+        (TROUBLE, QUICKSTART + "#UEInternet"),
+    ),
+    "reachability": Guide(
+        "UE to N6 echo test failed",
+        "The simulated UE could not reach the private data host through its tunnel. A PDU session alone cannot establish reachability.",
+        (
+            "Confirm the UE has a PDU session and uesimtun0 is up, then inspect both N3 link directions.",
+            "Check whether the private N6 host answers ICMP, then verify UPF forwarding and the return route to the UE subnet.",
+        ),
+        "Two new UE tunnel echo tests reach the private N6 host. This verifies the lab path only.",
         (TROUBLE, QUICKSTART + "#UEInternet"),
     ),
 }

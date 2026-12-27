@@ -107,7 +107,7 @@ class Live:
 
     def refresh(self):
         try:
-            snapshot = poll(self.url)
+            snapshot = poll(self.url, cloud_lab=self.history.monitor.cloud_lab)
         except TelemetryError:
             snapshot = Snapshot({}, {})
         self.latest = self.history.observe(snapshot, int(time.time()))
@@ -139,6 +139,7 @@ class Handler(BaseHTTPRequestHandler):
         if target.path == "/api/config":
             data = {
                 "guides": {name: asdict(guide) for name, guide in GUIDES.items()},
+                "cloudLab": live.history.monitor.cloud_lab,
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),
                 "faults": list(FAULTS),
@@ -163,16 +164,17 @@ def main():
     parser.add_argument("--interval", type=int, default=10)
     parser.add_argument("--min-ues", type=int, default=1)
     parser.add_argument("--expect-data", action="store_true")
+    parser.add_argument("--cloud-lab", action="store_true", help="Start in live mode with the cloud lab N3 and N6 checks")
     parser.add_argument("--ai-port", type=int)
     args = parser.parse_args()
     url = urlsplit(args.prometheus)
     if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
         parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
-    if args.interval < 1 or args.min_ues < int(args.expect_data):
+    if args.interval < 1 or args.min_ues < int(args.expect_data or args.cloud_lab):
         parser.error("Invalid poll interval or registration floor")
     if args.ai_port is not None and not 1 <= args.ai_port <= 65535:
         parser.error("Invalid local model port")
-    monitor = Monitor(args.min_ues, args.expect_data, args.ai_port)
+    monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.live = Live(args.prometheus, monitor, args.interval)
         threading.Thread(target=server.live.run, daemon=True).start()
