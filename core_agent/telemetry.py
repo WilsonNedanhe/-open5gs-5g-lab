@@ -18,6 +18,11 @@ class Trial:
     stage: str
     changed: int
     probe_started: int
+    scope: str = "n6"
+
+    @property
+    def incident(self):
+        return "association" if self.scope == "n4" else "reachability"
 
 
 STAGES = ("pending", "verifying", "committed", "rolled_back", "expired", "rejected")
@@ -47,6 +52,11 @@ SIGNALS = {
 }
 
 
+PFCP_SIGNALS = {
+    "smf_peers": ("smf", "pfcp_peers_active", "min({})"),
+    "upf_peers": ("upf", "pfcp_peers_active", "min({})"),
+}
+
 CLOUD_SIGNALS = {
     # Open5GS 2.7.6 exports two unmaintained packet counters. Measure the
     # dedicated UPF-side N3 interface in the guest instead.
@@ -58,7 +68,8 @@ CLOUD_SIGNALS = {
 
 def query(cloud_lab: bool = False) -> str:
     parts = []
-    for name, (job, metric, aggregation) in SIGNALS.items():
+    signals = SIGNALS | PFCP_SIGNALS if cloud_lab else SIGNALS
+    for name, (job, metric, aggregation) in signals.items():
         if cloud_lab and name in CLOUD_SIGNALS:
             continue
         selector = f'{metric}{{job="open5gs-{job}"}}'
@@ -95,10 +106,12 @@ def parse(payload: dict, now: float) -> Snapshot:
         raise ValueError("Expected a successful Prometheus instant vector")
     samples, times = {}, {}
     stage = None
+    scope = None
     for row in payload["data"]["result"]:
         label = row["metric"]["signal"]
         if label == "repair_stage_seconds":
             stage = row["metric"].get("stage")
+            scope = row["metric"].get("scope", "n6")
         if label == "event":
             event = row["metric"].get("event")
             if event in EVENTS:
@@ -114,26 +127,28 @@ def parse(payload: dict, now: float) -> Snapshot:
         samples[label] = float(row["value"][1])
 
     values, stamps = {}, {}
-    for name in (*SIGNALS, "n6_success"):
+    for name in (*SIGNALS, *PFCP_SIGNALS, "n6_success"):
         value = samples.get(name)
         stamp = samples.get(name + "_ts")
         if value is None or stamp is None or not 0 <= now - stamp <= 30:
             continue
         if not math.isfinite(value) or value < 0 or (name in (*FUNCTIONS, "n6_success") and value not in (0, 1)):
             continue
+        if name in PFCP_SIGNALS and not value.is_integer():
+            continue
         values[name], stamps[name] = value, stamp
     published = samples.get("published", 0)
     trial = None
     if not 0 <= now - published <= 30:
         times.clear()
-    elif stage in STAGES:
+    elif stage in STAGES and scope in ("n4", "n6"):
         ticket = samples.get("repair_id", 0.0)
         changed = samples["repair_stage_seconds"]
         started = samples.get("ue_n6_started_seconds", 0.0)
         if (ticket.is_integer() and 0 < ticket < 2**48
                 and started.is_integer() and 0 < started <= stamps.get("n6_success", 0)
                 and changed.is_integer() and 0 < changed <= published):
-            trial = Trial(int(ticket), stage, int(changed), int(started))
+            trial = Trial(int(ticket), stage, int(changed), int(started), scope)
     return Snapshot(values, stamps, {k: t for k, t in times.items() if t <= published}, trial)
 
 

@@ -16,6 +16,23 @@ class Incident:
     verifying_since: int | None = None
 
 
+def trial_finished(snapshot, trial, since, keys):
+    if not trial:
+        # An independent guest boot can also restore service.
+        return snapshot.log_times.get("ng_setup", 0) > since
+    if trial.stage in ("pending", "verifying"):
+        return False
+    baseline = trial.changed
+    if trial.scope == "n4" and trial.stage != "committed":
+        # After rollback PFCP gauges can still show one peer until the
+        # heartbeat timeout. Wait for the exercise timer to restore N4.
+        restored = snapshot.log_times.get("n4_restored", 0)
+        if restored <= max(baseline, snapshot.log_times.get("n4_isolated", 0)):
+            return False
+        baseline = restored
+    return trial.probe_started > baseline and all(snapshot.stamps[k] > baseline for k in keys)
+
+
 class Monitor:
     def __init__(self, min_ues: int = 1, expect_data: bool = False,
                  ai_port: int | None = None, *, cloud_lab: bool = False):
@@ -60,6 +77,13 @@ class Monitor:
         if not self.expect_data:
             return
         if self.cloud_lab:
+            peers = ("smf", "upf", "smf_peers", "upf_peers")
+            if (not values.get("smf") or not values.get("upf")
+                    or not all(k in values for k in peers)):
+                yield "association", "unknown", ()
+            else:
+                connected = values["smf_peers"] > 0 and values["upf_peers"] > 0
+                yield "association", "pass" if connected else "fault", peers
             if "n6_success" not in values:
                 yield "reachability", "unknown", ()
             else:
@@ -127,16 +151,14 @@ class Monitor:
 
             # A temporary improvement can disappear on watchdog rollback.
             # The controller verifies on new observations independently.
-            if name == "reachability" and self.cloud_lab:
+            if name in ("reachability", "association") and self.cloud_lab:
                 trial = snapshot.trial
-                if trial and trial.stage in ("pending", "verifying"):
+                if trial and trial.incident != name:
+                    trial = None
+                if trial and trial.stage != "committed":
                     incident.verifying_since = trial.changed
                 if incident.verifying_since and status == "pass":
-                    # A fresh NG Setup in this single-UE lab also permits
-                    # independent recovery after a complete guest restart.
-                    rebooted = snapshot.log_times.get("ng_setup", 0) > incident.verifying_since
-                    finished = trial and trial.stage not in ("pending", "verifying")
-                    if not (finished and trial.probe_started > trial.changed or not trial and rebooted):
+                    if not trial_finished(snapshot, trial, incident.verifying_since, keys):
                         waiting.append(name)
                         incident.confirmations = 0
                         continue

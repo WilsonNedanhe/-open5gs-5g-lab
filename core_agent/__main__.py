@@ -79,7 +79,7 @@ def main():
     parser.add_argument("--interval", type=int, default=10, help="Seconds between polls")
     parser.add_argument("--min-ues", type=int, default=1, help="Registration floor, zero disables")
     parser.add_argument("--expect-data", action="store_true", help="Expect active sessions and bidirectional N3 traffic")
-    parser.add_argument("--cloud-lab", action="store_true", help="Use lab N3 link counters and verify UE-to-N6 reachability")
+    parser.add_argument("--cloud-lab", action="store_true", help="Check lab N3 traffic, N4 association and UE-to-N6 reachability")
     parser.add_argument("--ai-port", type=int, help="Use a local llama.cpp server on this port")
     parser.add_argument("--json", action="store_true", help="Print one JSON object per poll")
     args = parser.parse_args()

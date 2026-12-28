@@ -6,11 +6,12 @@ import os
 import threading
 import time
 from collections import deque
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .diagnosis import diagnose
 from .monitor import Monitor
 from .runbooks import GUIDES
 from .telemetry import Snapshot, TelemetryError, poll
@@ -35,24 +36,47 @@ class History:
         self.series = deque(maxlen=36)
         self.opened = {}
         self.resolved = deque(maxlen=64)
+        self.n4_opening = None
+
+    def _late_pfcp_logs(self, snapshot, stamp):
+        # The guest log exporter and the two NF endpoints scrape independently.
+        # Keep the original finding and correlate only messages already present
+        # at the time of the failed gauge measurement.
+        incident = self.opened.get("association")
+        if not incident or stamp - incident["opened"] > 30:
+            self.n4_opening = None
+            return
+        finding = diagnose("association", replace(self.n4_opening, log_times=snapshot.log_times))
+        prior = incident.get("follow_up") or incident.get("diagnosis")
+        if not finding or finding["level"] == "inconclusive" or finding == prior:
+            return
+        self.opened["association"] = {**incident, "follow_up": finding, "updated": stamp}
+        if finding["level"] == "observed":
+            self.n4_opening = None
 
     def observe(self, snapshot, stamp):
         report = self.monitor.observe(snapshot)
+        if self.n4_opening:
+            self._late_pfcp_logs(snapshot, stamp)
         for event in report["events"]:
             name = event["id"]
             if event["event"] == "opened":
                 self.opened[name] = {**event, "opened": stamp}
-                if name == "reachability" and report["repair"]:
+                if name == "association" and event.get("diagnosis", {}).get("level") != "observed":
+                    self.n4_opening = snapshot
+                if snapshot.trial and name == snapshot.trial.incident:
                     self.opened[name]["repair"] = report["repair"]
             else:
+                if name == "association":
+                    self.n4_opening = None
                 self.resolved.appendleft({
                     **self.opened.pop(name), "resolved": stamp,
                     "after": event["evidence"], "confirmed_at": event["confirmed_at"],
                 })
         trial = report["repair"]
-        incident = self.opened.get("reachability")
+        incident = self.opened.get(snapshot.trial.incident) if snapshot.trial else None
         if trial and incident and incident.get("repair", {}).get("id") == trial["id"]:
-            self.opened["reachability"] = {**incident, "repair": trial}
+            self.opened[snapshot.trial.incident] = {**incident, "repair": trial}
         self.series.append({
             "time": stamp, "metrics": snapshot.values, "count": len(self.opened),
         })
@@ -181,7 +205,7 @@ def main():
     parser.add_argument("--interval", type=int, default=10)
     parser.add_argument("--min-ues", type=int, default=1)
     parser.add_argument("--expect-data", action="store_true")
-    parser.add_argument("--cloud-lab", action="store_true", help="Start in live mode with the cloud lab N3 and N6 checks")
+    parser.add_argument("--cloud-lab", action="store_true", help="Start in live mode with the cloud lab N3, N4 and N6 checks")
     parser.add_argument("--ai-port", type=int)
     args = parser.parse_args()
     url = urlsplit(args.prometheus)

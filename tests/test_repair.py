@@ -16,10 +16,10 @@ URL = "http://127.0.0.1:9090"
 
 
 def frame(stage="pending", stamp=100, ticket=42, **changes):
-    values = dict(amf=1, smf=1, upf=1, pcf=1, registered=1, sessions=1, rejects_5m=0,
+    values = dict(amf=1, smf=1, upf=1, pcf=1, registered=1, sessions=1, smf_peers=1, upf_peers=1, rejects_5m=0,
                   n3_in_pps=0.5, n3_out_pps=0.4, n6_success=int(stage in ("verifying", "committed")))
     values.update(changes)
-    logs = dict(pfcp_up=65, registered=70, pdu_active=75, echo_disabled=90, probe_lost=94)
+    logs = dict(pfcp_up=65, upf_pfcp_up=65, registered=70, pdu_active=75, echo_disabled=90, probe_lost=94)
     changed = dict(pending=90, verifying=102, committed=115, rolled_back=138, rejected=105)
     trial = Trial(ticket, stage, changed[stage], stamp - 1) if stage else None
     return Snapshot(values, dict.fromkeys(values, stamp), logs, trial)
@@ -42,14 +42,15 @@ class GuardTests(unittest.TestCase):
         self.assertFalse(repair.eligible(frame(stamp=145), 145))
 
     def test_trial_requires_fresh_publication_and_safe_values(self):
-        def snapshot(stage="pending", ticket=42, published=99):
-            rows = [{"metric": {"signal": signal, "stage": stage}, "value": [100, value]}
+        def snapshot(stage="pending", ticket=42, published=99, **extra):
+            rows = [{"metric": {"signal": signal, "stage": stage, **extra}, "value": [100, value]}
                     for signal, value in (("published", published), ("repair_id", ticket),
                                           ("repair_stage_seconds", 90), ("ue_n6_started_seconds", 95),
                                           ("n6_success", 0), ("n6_success_ts", 96))]
             return parse({"status": "success", "data": {"resultType": "vector", "result": rows}}, 100)
         self.assertEqual(snapshot().trial, Trial(42, "pending", 90, 95))
-        for row in (snapshot("<script>"), snapshot(ticket=-1), snapshot(ticket=1.5),
+        self.assertEqual(snapshot(scope="n4").trial.incident, "association")
+        for row in (snapshot("<script>"), snapshot(scope="unknown"), snapshot(ticket=-1), snapshot(ticket=1.5),
                     snapshot(ticket=2**48), snapshot(published=15), snapshot(published=101)):
             self.assertIsNone(row.trial)
 
@@ -57,9 +58,9 @@ class GuardTests(unittest.TestCase):
     def test_command_is_fixed_and_never_includes_user_shell_text(self, run):
         for ticket, action in (("12;exit", "apply"), (0, "reject"), (42, "custom")):
             with self.assertRaises(repair.Refused):
-                repair.send(ticket, action)
+                repair.send(ticket, action, "n6")
         run.assert_not_called()
-        repair.send(42, "apply")
+        repair.send(42, "apply", "n6")
         self.assertEqual(run.call_args.args[0][-2:], ["apply", "42"])
         self.assertIn("--host=unix:///var/run/docker.sock", run.call_args.args[0])
         self.assertIn("65534:65534", run.call_args.args[0])
@@ -98,7 +99,7 @@ class Decisions(unittest.TestCase):
     def test_rejection_never_applies(self):
         self.poll.side_effect = [frame(), frame("rejected", 105)]
         repair.execute(URL, 42, reject=True)
-        self.send.assert_called_once_with(42, "reject")
+        self.send.assert_called_once_with(42, "reject", "n6")
 
     def test_commit_requires_distinct_full_samples_and_guest_ack(self):
         partial = frame("verifying", 110)
@@ -106,7 +107,7 @@ class Decisions(unittest.TestCase):
         self.poll.side_effect = [frame(), frame("verifying", 103, n6_success=0), frame("verifying", 105), partial,
                                  frame("verifying", 114), frame("committed", 117)]
         repair.execute(URL, 42)
-        self.assertEqual(self.send.call_args_list, [call(42, "apply"), call(42, "commit")])
+        self.assertEqual(self.send.call_args_list, [call(42, "apply", "n6"), call(42, "commit", "n6")])
         self.assertEqual(self.poll.call_count, 6)
         self.assertEqual([c.args[1] for c in self.audit.call_args_list],
                          ["approved", "verification_pass", "verification_pass", "commit_requested", "committed"])
@@ -118,14 +119,14 @@ class Decisions(unittest.TestCase):
             self.poll.side_effect = [frame(), frame("verifying", 105), fault, frame("rolled_back", 140)]
             with self.assertRaises((repair.Refused, TelemetryError)):
                 repair.execute(URL, 42)
-            self.assertEqual(self.send.call_args_list, [call(42, "apply"), call(42, "rollback")])
+            self.assertEqual(self.send.call_args_list, [call(42, "apply", "n6"), call(42, "rollback", "n6")])
 
     def test_verification_timeout_requests_rollback(self):
         self.time.monotonic.side_effect = [0, 23, 24, 25]
         self.poll.side_effect = [frame(), frame("rolled_back", 140)]
         with self.assertRaises(repair.Refused):
             repair.execute(URL, 42)
-        self.assertEqual(self.send.call_args_list, [call(42, "apply"), call(42, "rollback")])
+        self.assertEqual(self.send.call_args_list, [call(42, "apply", "n6"), call(42, "rollback", "n6")])
 
     def test_temporary_replies_cannot_close_a_live_incident(self):
         history = History(Monitor(cloud_lab=True))

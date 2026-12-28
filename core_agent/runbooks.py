@@ -34,6 +34,16 @@ def scrape_guide(nf: str) -> Guide:
 
 GUIDES = {
     **{nf: scrape_guide(nf) for nf in FUNCTIONS},
+    "association": Guide(
+        "N4 association lost",
+        "The SMF or UPF reports zero active PFCP peers. New session control may fail even if existing user traffic still passes.",
+        (
+            "Compare the SMF and UPF PFCP association and heartbeat logs, then check the configured N4 addresses and UDP port 8805.",
+            "Check for a recent peer restart. Verify the active PDU session and UE data path separately.",
+        ),
+        "Both SMF and UPF report an active PFCP peer on two fresh scrapes. In this lab each has one configured peer.",
+        (TROUBLE, METRICS),
+    ),
     "registration": Guide(
         "Too few registered UEs",
         "The AMF reports fewer registered UEs than the lab expects. This can also happen if the simulator is idle.",

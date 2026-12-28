@@ -35,8 +35,9 @@ On an x86-64 Linux Docker host with AVX, Compose and Python 3.10+, run
 python3 -m core_agent.dashboard --cloud-lab --interval 5
 ```
 
-Open [CoreScope](http://127.0.0.1:3100) to see the live session, N3 traffic
-and the private N6 echo result. Choose **Event timeline** below the topology
+Open [CoreScope](http://127.0.0.1:3100) to see the live session, N3 traffic,
+SMF–UPF association on N4 and the private N6 echo result. Select **N4** to
+compare both peer counts with the UE's connectivity. Choose **Event timeline** below the topology
 to follow setup, registration and data delivery. Open an incident to see
 [which events support its diagnosis](core_agent/README.md#event-correlation).
 The startup check waits for two fresh passes.
@@ -45,7 +46,7 @@ recovery drill and shutdown. This deployment runs separately from the
 original lab below.
 
 For an operator-approved, reversible change in the disposable guest, see
-the [controlled N6 repair exercise](cloud-lab/REPAIR.md). The standard
+the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard
 deployment stays read-only.
 
 ## Architecture

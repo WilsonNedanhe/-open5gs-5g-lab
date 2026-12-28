@@ -29,7 +29,7 @@ const icon = (name,size=18) => `<svg aria-hidden="true" width="${size}" height="
 const el = id => document.getElementById(id)
 document.querySelectorAll("[data-icon]").forEach(e => e.innerHTML=icon(e.dataset.icon,20))
 
-const functions={registration:"amf", authentication:"amf", session:"smf", traffic:"upf", reachability:"dn"}
+const functions={registration:"amf", authentication:"amf", session:"smf", traffic:"upf", reachability:"dn", association:"n4"}
 const nf = key => functions[key] || key
 const metricInfo = {
   registered:["Registered UEs","phone","purple","UEs registered at the AMF"],
@@ -38,6 +38,7 @@ const metricInfo = {
   count:["Active incidents","warn","orange","Incidents awaiting two positive recovery observations"],
 }
 const labels={n6_success:"UE to N6 echo · 1 = reply",amf:"AMF scrape",smf:"SMF scrape",upf:"UPF scrape",pcf:"PCF scrape",
+  smf_peers:"Active PFCP peers at SMF",upf_peers:"Active PFCP peers at UPF",
   rejects_5m:"Authentication rejects · 5 min",reg_success_5m:"Successful registrations · 5 min",
   reg_requests_5m:"Registration requests · 5 min", registered:"Registered UEs",
   sessions:"Active PDU sessions",pdu_requests_5m:"PDU requests · 5 min",
@@ -57,6 +58,13 @@ let dialog=null, fetching=0, notified="", noticeTimer, offline=false
 const live=()=>source==="live"
 const cloud=()=>live() && config.cloudLab
 const metrics=()=>data?.series.at(-1).metrics || {}
+function association(){
+  const m=metrics()
+  if(!m.smf || !m.upf || m.smf_peers==null || m.upf_peers==null) return ["unknown","Unknown"]
+  if(!m.smf_peers || !m.upf_peers) return ["warning","Down"]
+  if("association" in data.active) return ["warning","Verifying"]
+  return ["healthy","Associated"]
+}
 const statuses=()=> {
   const m=metrics(), states={}
   for(const id of ["amf","smf","upf","pcf"]) {
@@ -64,6 +72,7 @@ const statuses=()=> {
     const missing=data?.unknown.some(name=>nf(name)===id)
     states[id]=m[id]==null?"unknown":m[id]===0?"offline":affected?"warning":missing?"unknown":"healthy"
   }
+  if(cloud()) states.n4=association()[0]
   return states
 }
 const age = t => {
@@ -137,6 +146,7 @@ const describe = e => {
     case "authentication": return `The AMF recorded ${num(v.rejects_5m)} authentication rejects over five minutes.`
     case "registration": return `The AMF reported ${num(v.registered)} registered UEs, below the minimum of ${num(v.minimum_ues)}.`
     case "session": return `The SMF reported no active sessions while ${num(v.registered)} UEs were registered during a data test.`
+    case "association": return `Active PFCP peers at detection were ${num(v.smf_peers)} at the SMF and ${num(v.upf_peers)} at the UPF.`
     case "traffic": return `The N3 link showed ${num(v.n3_in_pps)} packets/s inbound and ${num(v.n3_out_pps)} outbound with ${num(v.sessions)} sessions active.`
     case "reachability": return v.sessions ? "Registration and the PDU session were active when the UE echo test failed." : e.meaning
     default: return e.meaning
@@ -156,7 +166,7 @@ function analysis(unavailable) {
       <p>${item?item.recovery:summary}</p>
       ${item?detailsLink(item):""}`
   }else{
-    const finding=item.diagnosis
+    const finding=item.follow_up || item.diagnosis
     label=finding ? diagnosisLevel(finding) : item.prioritized_by==="local_model"?"Local AI":"Open5GS"
     content=`<h3>${item.title}</h3><p>${describe(item)} ${finding?.explanation || item.first_check}</p>${detailsLink(item)}`
   }
@@ -197,26 +207,28 @@ const evidence = values=> `<dl>${Object.entries(values).map(([k,v])=>`<div><dt>$
 const hint=(text)=>`<div class="hint">${text}</div>`
 const repairStages={
   pending:["Awaiting review","Only a local operator can approve this trial. The controller rechecks the fault before applying the change."],
-  verifying:["Verifying repair","Replies are temporarily enabled. The guest rolls back after 35 seconds unless the controller confirms two fresh health checks."],
+  verifying:["Verifying repair","The guest rolls back after 35 seconds unless the controller confirms two fresh health checks."],
   committed:["Repair committed","The guest accepted the change after verification. The monitor checks recovery independently."],
-  rolled_back:["Repair rolled back","The guest restored the drill’s previous setting. The exercise timer will return the host to normal."],
-  rejected:["Repair declined","The guest skipped the repair. The exercise timer will restore replies."],
-  expired:["Approval expired","No repair was applied. The exercise timer will restore replies."],
+  rolled_back:["Repair rolled back","The guest reverted the change. The exercise timer handles final cleanup."],
+  rejected:["Repair declined","The guest skipped the repair. The exercise timer handles final cleanup."],
+  expired:["Approval expired","No repair was applied. The exercise timer handles final cleanup."],
 }
 function repairDetails(trial, current){
   if(!trial)return ""
   const [label,description]=repairStages[trial.stage]
   const review=current && trial.stage==="pending"
+  const n4=trial.scope==="n4"
   return `<section class="finding">
-    <h4>N6 repair · ${label}</h4>
+    <h4>${trial.scope.toUpperCase()} repair · ${label}</h4>
     <p>${description}</p>
     <dl><div><dt>Trial</dt><dd>${trial.id}</dd></div>
     <div><dt>Stage recorded</dt><dd>${time(trial.changed)}</dd></div>
-    <div><dt>Target</dt><dd>Private N6 host</dd></div>
-    <div><dt>Action</dt><dd>Enable ICMP replies</dd></div></dl>
+    <div><dt>Target</dt><dd>${n4?"Private N4 path":"Private N6 host"}</dd></div>
+    <div><dt>Action</dt><dd>${n4?"Restore PFCP addresses":"Enable ICMP replies"}</dd></div></dl>
+    ${n4?"<p>Both functions must report a new association. The controller then checks peer counts, registration, the PDU session, N3 traffic and UE echo replies.</p>":""}
     ${review?`<p>The guest will undo the repair after 35 seconds unless two fresh health checks pass and the controller commits it.</p>
        <p>Review in a local terminal before ${time(trial.changed+55)}. The command prints the approval and rejection options if the checks pass.</p>
-       <code>python3 -m core_agent.repair</code>`:""}
+       <code>python3 -m core_agent.repair --scope ${trial.scope}</code>`:""}
   </section>`
 }
 const diagnosisLevel=d=>({observed:"Observed",corroborated:"Corroborated",likely:"Likely",inconclusive:"Unresolved"})[d.level]
@@ -245,7 +257,8 @@ function investigation(e){
     <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${time(e.opened)}</div>
     <p>${e.meaning}</p>
     ${repairDetails(e.repair,false)}
-    ${diagnosis(e.diagnosis)}
+    ${e.follow_up?`<p>Additional log evidence arrived at ${time(e.updated)}. The initial finding was ${e.diagnosis?.title || "unavailable"}.</p>`:""}
+    ${diagnosis(e.follow_up || e.diagnosis)}
     <h4>Evidence at detection</h4>${evidence(e.evidence)}
     <h4>First check · ${method}</h4>${hint(e.first_check)}
     ${progress(score)}
@@ -260,6 +273,19 @@ function investigation(e){
 }
 
 function detail(type,id) {
+  if(type==="pfcp"){
+    const [state,message]=association()
+    const m=metrics(), related=data.incidents.filter(e=>e.id==="association")
+    const events=data.timeline.filter(e=>e.source==="N4 lab" || e.message.includes("PFCP"))
+    return ["N4 · SMF and UPF",`
+      <div class="inline"><i class="dot ${state}"></i>${message}</div>
+      <p>The SMF uses PFCP to control forwarding at the UPF. Each side has one configured peer in this lab.</p>
+      ${evidence({smf_peers:m.smf_peers,upf_peers:m.upf_peers,n6_success:m.n6_success})}
+      ${hint("An existing session can keep carrying traffic while the control path is down. The UE echo tests that session separately.")}
+      <h4>Latest PFCP events</h4>${eventList(events)}
+      ${related.length?`<h4>Recent incidents</h4>${alerts(related.slice(0,3))}`:""}
+      <div class="dialog-buttons">${button("guide","N4 runbook","association")}</div>`]
+  }
   if(type==="repair")return ["Controlled repair",repairDetails(data.repair,true) || empty("No current trial information")]
   if(type==="timeline")return [live()?"Lab event timeline":"Simulated event timeline",`
     <p>${live()?"Latest occurrence of each event during this guest boot. Times show when the guest classified the log messages.":"These events belong to the simulated scenario."}</p>
@@ -278,7 +304,8 @@ function detail(type,id) {
     const [name,description,role]=nodes[id], state=statuses()[id]
     const probe=cloud() && ["ue","dn"].includes(id)
     const keys=probe?[...nodeMetrics[id],"n6_success"]:nodeMetrics[id]
-    const related=data.incidents.filter(e=>nf(e.id)===id)
+    const peer=cloud() && ["smf","upf"].includes(id)
+    const related=data.incidents.filter(e=>nf(e.id)===id || (peer && e.id==="association"))
     const displayed={warning:"Degraded",healthy:"Healthy",offline:"Metrics down",unknown:"Unknown"}
     return [name+" · "+description,`
       ${state?`<div class="inline"><i class="dot ${state}"></i>${displayed[state]}</div>`:""}
@@ -286,7 +313,7 @@ function detail(type,id) {
       ${probe?hint("A simulated UE sends ICMP echo requests through uesimtun0 to the private N6 host at 192.0.2.2. This tests the lab path only."):
         state?"":hint("This endpoint provides context. The lab observes it indirectly through core metrics.")}
       <h4>${state?"Current metrics":"Related core metrics"}</h4>
-      ${evidence(Object.fromEntries(keys.map(k=>[k,metrics()[k]])))}
+      ${evidence(Object.fromEntries((peer?[...keys,id+"_peers"]:keys).map(k=>[k,metrics()[k]])))}
       ${state?'<p>A scrape value of 1 means Prometheus reached the metrics endpoint. A value of 0 indicates a failed scrape.</p>':""}
       ${related.length?`<h4>Recent incidents</h4>${alerts(related)}`:""}`]
   }
@@ -321,7 +348,11 @@ function detail(type,id) {
       <span>${titleOf(key)}</span>${icon("chevron")}</button>`).join("")}</div>`]
 }
 function alerts(items){
-  return items.length?`<div class="choices">${items.map(e=>`<button data-action="incident" data-id="${incidentKey(e)}">${status(e)}<span>${e.title}</span>${icon("chevron")}</button>`).join("")}</div>`:empty("No notifications")
+  return items.length?`<div class="choices">${items.map(e=>`
+    <button data-action="incident" data-id="${incidentKey(e)}">
+      ${status(e)}<span>${e.title}<small>${time(e.opened)}${e.repair?" · "+repairStages[e.repair.stage][0]:""}</small></span>
+      ${icon("chevron")}
+    </button>`).join("")}</div>`:empty("No notifications")
 }
 function openDialog(type,id){
   dialog={type,id}
@@ -373,7 +404,10 @@ function render(){
   el("sources").innerHTML=sourceChoices()
   el("simulation").hidden=live()
   el("probe").hidden=!cloud()
+  el("pfcp").hidden=!cloud()
   if(cloud()){
+    const [link,peer]=association()
+    el("pfcp").innerHTML=`<i class="dot ${link}"></i>N4 · ${peer}`
     const result=metrics().n6_success
     const [state,message]=result==null?["unknown","Unknown"]:result?["healthy","Passing"]:["warning","Failed"]
     el("probe").innerHTML=`<i class="dot ${state}"></i>UE → N6 · ${message}`
@@ -391,7 +425,7 @@ function render(){
   const trial=cloud() && data.repair
   el("repair").hidden=!trial
   el("repair").innerHTML=trial?`<button data-action="repair">
-    ${icon("settings",18)}<b>N6 repair</b><span>${repairStages[trial.stage][0]}</span>
+    ${icon("settings",18)}<b>${trial.scope.toUpperCase()} repair</b><span>${repairStages[trial.stage][0]}</span>
     <strong>${trial.stage==="pending"?"Review plan":"View details"}</strong>${icon("right",16)}</button>`:""
   el("timeline").innerHTML=`${icon("clock",17)}<b>${live()?"Event timeline":"Simulated timeline"}</b>
     <span class="tag">${events.length}</span>
@@ -401,7 +435,7 @@ function render(){
   el("recent").innerHTML=incidentTable(data.incidents.slice(0,4),true)
   results()
   analysis(unavailable)
-  if(dialog && ["incident","metric","expand","node","alerts","timeline","repair"].includes(dialog.type)){
+  if(dialog && ["incident","metric","expand","node","alerts","timeline","repair","pfcp"].includes(dialog.type)){
     const pos=el("dialog").scrollTop
     openDialog(dialog.type,dialog.id)
     el("dialog").scrollTop=pos

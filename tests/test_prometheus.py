@@ -29,10 +29,12 @@ class Targets(BaseHTTPRequestHandler):
                 'fivegs_amffunction_amf_authreject 0\n'
             ),
             "/smf": (
+                'pfcp_peers_active 1\n'
                 'fivegs_smffunction_sm_sessionnbr 4\n'
                 'fivegs_smffunction_sm_pdusessioncreationreq 4\n'
             ),
             "/upf": (
+                'pfcp_peers_active 1\n'
                 f'fivegs_ep_n3_gtp_indatapktn3upf {time.monotonic():.3f}\n'
                 f'fivegs_ep_n3_gtp_outdatapktn3upf {time.monotonic():.3f}\n'
             ),
@@ -44,7 +46,7 @@ class Targets(BaseHTTPRequestHandler):
                 f'corescope_ue_n6_checked_seconds {self.server.measured}\n'
                 f'corescope_ue_n6_started_seconds {self.server.measured - 1}\n'
                 'corescope_repair_id 13579\n'
-                f'corescope_repair_stage_seconds{{stage="verifying"}} {self.server.measured - 5}\n'
+                f'corescope_repair_stage_seconds{{stage="verifying",scope="n4"}} {self.server.measured - 5}\n'
                 f'corescope_events_published_seconds {self.server.measured}\n'
                 f'corescope_event_time_seconds{{event="registered"}} {self.server.measured - 3}\n'
                 f'corescope_event_time_seconds{{event="untrusted"}} {self.server.measured}\n'
@@ -110,6 +112,9 @@ class PrometheusIntegration(unittest.TestCase):
                 cloud = poll("http://" + address, cloud_lab=True)
                 self.assertEqual(cloud.values["n6_success"], 1)
                 self.assertEqual(cloud.log_times, {"registered": targets.measured - 3})
+                self.assertEqual(cloud.values["upf_peers"], 1)
+                self.assertEqual(cloud.values["smf_peers"], 1)
+                self.assertEqual(cloud.trial.scope, "n4")
                 self.assertEqual(cloud.trial.id, 13579)
                 self.assertEqual(cloud.trial.stage, "verifying")
                 self.assertEqual(cloud.trial.probe_started, targets.measured - 1)

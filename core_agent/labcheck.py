@@ -10,7 +10,7 @@ from .runbooks import FUNCTIONS
 from .telemetry import TelemetryError, poll
 
 
-REQUIRED = (*FUNCTIONS, "registered", "sessions", "rejects_5m",
+REQUIRED = (*FUNCTIONS, "smf_peers", "upf_peers", "registered", "sessions", "rejects_5m",
             "n3_in_pps", "n3_out_pps", "n6_success")
 
 

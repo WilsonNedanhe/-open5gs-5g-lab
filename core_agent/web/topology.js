@@ -121,10 +121,12 @@ export function topology(states, mobile) {
       if(i===2) ty=v
     }
     if(x===u) ty+=13
-    const dim=[states[a],states[b]].some(s=>s==="unknown" || s==="offline")
-    return `<path class="link ${dim?'dim':''}" d="${path}"/>
+    const link=states[title.toLowerCase()]
+    const dim=link==="unknown" || link==="warning" || [states[a],states[b]].some(s=>s==="unknown" || s==="offline")
+    const warning=link==="warning"?"warning":""
+    return `<path class="link ${dim?'dim':''} ${warning}" d="${path}"/>
       ${dim?"":`<circle r="3.2" fill="#8269ff"><animateMotion dur="${i===2?6:4}s" repeatCount="indefinite" begin="-${i*.69}s" path="${path}"/></circle>`}
-      <g transform="translate(${tx} ${ty})" class="interface">
+      <g transform="translate(${tx} ${ty})" class="interface ${warning}">
         <rect x="-18" y="-10" width="36" height="20" rx="6"/>
         <text y="4">${title}</text>
       </g>`

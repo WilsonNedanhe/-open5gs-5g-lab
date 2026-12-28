@@ -10,7 +10,7 @@ from core_agent.telemetry import Snapshot, TelemetryError, parse, query
 
 
 def sample(stamp, **changes):
-    values = dict(amf=1, smf=1, upf=1, pcf=1, registered=1, sessions=1,
+    values = dict(amf=1, smf=1, upf=1, pcf=1, registered=1, sessions=1, smf_peers=1, upf_peers=1,
                   n3_in_pps=0.45, n3_out_pps=0.44, n6_success=1, rejects_5m=0)
     values.update(changes)
     values = {k: v for k, v in values.items() if v is not None}

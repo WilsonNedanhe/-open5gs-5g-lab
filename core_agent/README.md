@@ -5,8 +5,8 @@ opens an incident and explains what to check. It watches for evidence that the
 affected function has recovered. It never restarts a service, edits a profile,
 sends UE traffic or executes a model response.
 
-The [controlled repair exercise](../cloud-lab/REPAIR.md) adds a separate
-local command for a single private N6 setting. Only the specially started
+The [controlled repair exercises](../cloud-lab/REPAIR.md) add a separate
+local command for the private N4 path or N6 echo replies. Only the selected
 exercise accepts a decision. Neither the monitor nor the web server can
 send repair commands. The dashboard and JSON report show the guest's
 latest `repair` status when available.
@@ -34,7 +34,8 @@ agent, including its [Inter font and license](web/inter-LICENSE.txt).
 
 For the [isolated cloud lab](../cloud-lab/README.md), start the lab first and
 run `python3 -m core_agent.dashboard --cloud-lab --interval 5`. The dashboard
-opens in **Live Prometheus**. Select **UE → N6** for the echo result and
+opens in **Live Prometheus**. Select **N4** for the SMF and UPF peer counts,
+PFCP events and related incidents. Select **UE → N6** for the echo result and
 **N3 traffic** for the packet counter source. The lab generates this traffic
 independently of the read-only monitor. **Demo lab** remains available.
 
@@ -106,7 +107,14 @@ thresholds are **lab policy**. Open5GS supplies the diagnostic guidance.
 | Authentication | The AMF reject counter increased in five minutes | Zero increase, at least 60 reject-counter samples in five minutes, a positive initial registration success increase in that window and a registered UE | [UE fails to register](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) |
 | PDU sessions | During a data test the AMF has registered UEs but the SMF has zero sessions | Registered UEs and active sessions. Check the requested DNN and subscriber profile. | [UE connection issues](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) |
 | N3 traffic | During a data test one or both UPF packet rates are zero with sessions active | Positive one-minute rates in both directions with registered UEs and active sessions | [UE has an address but cannot reach the Internet](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) and [UPF forwarding and NAT](https://open5gs.org/open5gs/docs/guide/01-quickstart/#UEInternet) |
+| N4 association (`--cloud-lab`) | Both endpoints are observable and at least one reports zero active PFCP peers | Both endpoints respond and both report an active peer | [Open5GS metrics](https://open5gs.org/open5gs/docs/tutorial/04-metrics-prometheus/), [SMF](https://github.com/open5gs/open5gs/blob/v2.7.6/src/smf/pfcp-sm.c) and [UPF](https://github.com/open5gs/open5gs/blob/v2.7.6/src/upf/pfcp-sm.c) association handling |
 | UE to N6 (`--cloud-lab`) | The simulated UE's last tunnel echo failed | Two distinct successful measurements to the private lab host | [UE connection issues](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/) and [UPF forwarding](https://open5gs.org/open5gs/docs/guide/01-quickstart/#UEInternet) |
+
+The lab has one SMF and one UPF. The two `pfcp_peers_active` gauges describe
+this pair only under that assumption. Aggregate counts cannot identify the
+failed link in a multi-peer deployment. Existing forwarding rules can still
+carry the test UE's traffic while N4 is down. Neither a passing ping nor
+restored peer counts prove that a new PDU session can be established.
 
 **Scope matters.** A recovery event verifies the aggregate observation in the
 table. To verify a particular test UE, confirm registration and PDU session
@@ -146,12 +154,14 @@ functions in the five minutes up to the fault measurement. The dashboard
 keeps this evidence with the incident even if the underlying timeline changes.
 Only the latest occurrence of each event type is available. Missing events
 can leave a cause unresolved. Events that arrive after detection do not
-rewrite opening evidence.
+rewrite opening evidence. For N4, the dashboard checks for delayed logs for
+30 seconds. It can add a separate `follow_up` finding for an event that occurred
+by the original gauge measurement. The original `diagnosis` stays in the API.
 
 | Finding | Evidence |
 | --- | --- |
-| Observed | The private N6 host recorded the drill disabling replies, followed by a probe failure within the 25-second drill. |
-| Corroborated | A UE authentication rejection and an AMF reject counter increase agree within five minutes. The reason for the rejection still needs investigation. |
+| Observed | A peer loss followed N4 isolation, or a failed probe followed N6 echo suppression. The window is 105 seconds for controlled exercises and 25 seconds for the short N6 drill. |
+| Corroborated | A PFCP loss log supports the N4 gauge fault, or a UE authentication rejection and an AMF reject counter increase agree within five minutes. The cause still needs investigation. |
 | Likely | A failed NG Setup, registration rejection, PDU rejection or PFCP loss in the prior 60 seconds supports a matching metric fault. |
 | Unresolved | The available events provide context without a specific cause. With no relevant events the agent uses its existing metric evidence and runbook. |
 

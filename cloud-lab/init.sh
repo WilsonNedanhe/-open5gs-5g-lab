@@ -90,6 +90,10 @@ publish() {
 }
 
 cd /opt/open5gs
+if [ "$N4_DRILL" = repair ]; then
+    . /n4.sh
+    prepare_n4
+fi
 sed -i '/^  ngap:/,/address:/s/127.0.0.5/198.18.0.5/' etc/open5gs/amf.yaml
 sed -i '/^  gtpu:/,/address:/s/127.0.0.7/198.18.0.9/' etc/open5gs/upf.yaml
 export LD_LIBRARY_PATH=/opt/open5gs/lib/x86_64-linux-gnu
@@ -149,13 +153,14 @@ while true; do
     done
     mv /run/current /run/measurement
     publish
-    # Optional drill, once per boot. Only the guest's private data host
-    # stops replying. Registration, the PDU session and scrapes continue.
-    if [ "$N6_DRILL" != 0 ] && [ "$result" = 1 ]; then
+    # At most one private N4 or N6 exercise per boot.
+    if [ "$result" = 1 ]; then
         passes=$((passes + 1))
-        if [ "$passes" = 12 ] && [ "$N6_DRILL" = repair ]; then
-            /sbin/ip netns exec dn sh /repair.sh "$N6_TRIAL" &
-        elif [ "$passes" = 12 ]; then
+        if [ "$passes" = 12 ] && [ "$N4_DRILL" = repair ]; then
+            sh /repair.sh "$LAB_TRIAL" n4 &
+        elif [ "$passes" = 12 ] && [ "$N6_DRILL" = repair ]; then
+            /sbin/ip netns exec dn sh /repair.sh "$LAB_TRIAL" n6 &
+        elif [ "$passes" = 12 ] && [ "$N6_DRILL" = 1 ]; then
             echo "LAB: suspending private N6 echo replies for 25 seconds"
             /sbin/ip netns exec dn sh -c '
                 echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_all || exit 1

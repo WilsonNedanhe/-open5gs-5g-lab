@@ -14,7 +14,7 @@ from core_agent.telemetry import Snapshot, parse
 
 
 def sample(stamp, times, **changes):
-    metrics = dict(amf=1, smf=1, upf=1, pcf=1, registered=1, sessions=1,
+    metrics = dict(amf=1, smf=1, upf=1, pcf=1, registered=1, sessions=1, smf_peers=1, upf_peers=1,
                    n3_in_pps=0.5, n3_out_pps=0.5, n6_success=1, rejects_5m=0)
     metrics.update(changes)
     return Snapshot(metrics, dict.fromkeys(metrics, stamp), times)
@@ -27,6 +27,10 @@ class LogTests(unittest.TestCase):
             "registered": "[\x1b[33mgmm\x1b[0m] INFO: [imsi-123456789012345] Registration complete (../src/amf/gmm-sm.c:2698)",
             "pfcp_up": "[smf] INFO: PFCP associated [127.0.0.7]:8805 (../src/smf/pfcp-sm.c:188)",
             "pfcp_down": "[smf] WARN: No Heartbeat from UPF [127.0.0.7] (../src/smf/pfcp-sm.c:330)",
+            "upf_pfcp_up": "[upf] INFO: PFCP associated [198.18.0.13]:8805 (../src/upf/pfcp-sm.c:168)",
+            "upf_pfcp_down": "[upf] WARNING: No Heartbeat from SMF [198.18.0.13]:8805 (../src/upf/pfcp-sm.c:309)",
+            "n4_isolated": "LAB: private N4 path isolated",
+            "n4_restored": "LAB: private N4 path restored",
             "upf_session": "[upf] INFO: [Added] Number of UPF-Sessions is now 1 (../src/upf/context.c:212)",
             "ng_setup": "[ngap] [info] NG Setup procedure is successful",
             "ng_failed": "[ngap] [error] NG Setup procedure is failed. Cause: test",

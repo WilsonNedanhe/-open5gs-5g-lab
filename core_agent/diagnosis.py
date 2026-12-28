@@ -7,6 +7,10 @@ EVENTS = {
     "ng_failed": ("gNB", "NG Setup failed"),
     "pfcp_up": ("SMF", "PFCP association established with the UPF"),
     "pfcp_down": ("SMF", "PFCP association or heartbeat lost"),
+    "upf_pfcp_up": ("UPF", "PFCP association established with the SMF"),
+    "upf_pfcp_down": ("UPF", "PFCP association or heartbeat lost"),
+    "n4_isolated": ("N4 lab", "Drill isolated the private PFCP path"),
+    "n4_restored": ("N4 lab", "Private PFCP path restored"),
     "registered": ("AMF", "Registration completed"),
     "auth_reject": ("UE", "Authentication rejected"),
     "reg_reject": ("UE", "Registration rejected"),
@@ -23,6 +27,8 @@ ACCESS = ("ng_setup", "ng_failed", "auth_reject", "reg_reject", "registered")
 SESSION = ("registered", "pfcp_up", "pfcp_down", "upf_session", "pdu_active", "pdu_reject")
 DATA = SESSION + ("echo_disabled", "probe_lost", "echo_enabled", "probe_ok")
 SCOPES = {
+    "association": ("smf_peers", ("pfcp_up", "pfcp_down", "upf_pfcp_up", "upf_pfcp_down",
+                                  "n4_isolated", "n4_restored", "pdu_active", "probe_ok")),
     "registration": ("registered", ACCESS),
     "authentication": ("rejects_5m", ACCESS),
     "session": ("sessions", SESSION),
@@ -43,9 +49,11 @@ def diagnose(name, snapshot):
     if name not in SCOPES:
         return None
     signal, scope = SCOPES[name]
+    if name == "association" and snapshot.values.get("upf_peers") == 0:
+        signal = "upf_peers"
     observed = snapshot.stamps[signal]
     times = {key: t for key, t in snapshot.log_times.items()
-             if key in scope and 0 <= observed - t <= 300}
+             if key in scope and t > 0 and 0 <= observed - t <= 300}
     if not times:
         return None
 
@@ -57,7 +65,19 @@ def diagnose(name, snapshot):
         return {"level": level, "title": title, "explanation": explanation,
                 "observed": observed, "timeline": timeline(times)}
 
-    window = 105 if snapshot.trial else 25
+    if name == "association":
+        for gauge, prefix in (("smf_peers", "pfcp"), ("upf_peers", "upf_pfcp")):
+            lost = prefix + "_down"
+            if (snapshot.values.get(gauge) == 0 and recent(lost, prefix + "_up", 105)
+                    and recent("n4_isolated", "n4_restored", 105)
+                    and times[lost] > times["n4_isolated"]):
+                return finding("observed", "Lab isolated the N4 path",
+                               "The exercise isolated the PFCP endpoints before peer loss. "
+                               "Check the UE echo separately to assess user traffic.")
+        if recent("pfcp_down", "pfcp_up") or recent("upf_pfcp_down", "upf_pfcp_up"):
+            return finding("corroborated", "PFCP peer loss",
+                           "The peer gauges and PFCP logs indicate association loss. The cause remains unconfirmed.")
+    window = 105 if snapshot.trial and snapshot.trial.scope == "n6" else 25
     if (name == "reachability" and recent("echo_disabled", "echo_enabled", window)
             and recent("probe_lost", "probe_ok", window)
             and times["probe_lost"] > times["echo_disabled"]):

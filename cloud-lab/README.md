@@ -20,14 +20,16 @@ python3 -m core_agent.dashboard --cloud-lab --interval 5
 ```
 
 Open [CoreScope](http://127.0.0.1:3100). The live dashboard is read-only.
-Click **UE → N6** to inspect the test path, or **Incidents** to compare
+Click **N4** to compare SMF and UPF peer counts, **UE → N6** to inspect
+the test path, or **Incidents** to compare
 opening and recovery evidence. Demo simulations run separately. Restarting
 the dashboard clears its in-memory history.
 
 The script runs `docker compose -f cloud-lab/compose.yaml up -d --build`,
 then waits up to 180 seconds for two complete observations. Both must follow
 the start of the check. Each required timestamp must advance. The check
-requires four successful Open5GS scrapes, a registered UE, an active session,
+requires four successful Open5GS scrapes, an active PFCP peer at both
+SMF and UPF, a registered UE, an active session,
 no observed authentication rejects in the available five-minute window,
 positive N3 rates in both directions and a working UE-to-N6 probe. Missing
 measurements or a failed poll interrupt the sequence. A timeout exits with
@@ -72,6 +74,7 @@ identifiers. Recheck the message patterns when upgrading either release.
 | Access | UERANSIM 3.2.7 with PLMN 999/70, TAC 1, SST 1 and DNN `internet` | gNB completes NG Setup with AMF over N2/SCTP |
 | Core | Open5GS 2.7.6 with NRF, SCP, AUSF, UDM, UDR, PCF, BSF, NSSF, UPF, SMF and AMF | AMF registration and SMF session gauges, authentication counters, four metrics endpoints |
 | N3 | Dedicated veth pair between the gNB and UPF sides, separate from N2 | One-minute rates from RX and TX packet counters on the UPF side |
+| N4 | One SMF and one UPF using PFCP over UDP 8805 | Native `pfcp_peers_active` on each function, with separate association and heartbeat events |
 | Data path | UE namespace → `uesimtun0` → gNB → N3/GTP-U → UPF → `ogstun` → private N6 host at `192.0.2.2` | ICMP echo result and measurement time, sampled by Prometheus every five seconds |
 
 The UE network namespace has no default route. The gNB and data host also
@@ -92,7 +95,9 @@ and [Open5GS troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoo
 ## Optional recovery drill
 
 This short drill restores replies automatically. To test operator approval,
-verification and rollback, use the separate [controlled repair exercise](REPAIR.md).
+verification and rollback, use the [controlled repair exercises](REPAIR.md).
+Choose N4 to isolate session control while the existing UE can keep passing
+traffic, or N6 to suppress echo replies on the private data host.
 
 Start with a working lab and leave CoreScope open in live mode. This command
 **recreates the lab guest**. Expect a short metrics interruption during boot.

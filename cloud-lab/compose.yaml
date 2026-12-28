@@ -35,6 +35,7 @@ services:
     networks: [lab]
     environment:
       LAB_N6_DRILL: ${LAB_N6_DRILL:-0}
+      LAB_N4_DRILL: ${LAB_N4_DRILL:-0}
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -43,6 +44,7 @@ services:
       - ./init.sh:/lab/init.sh:ro
       - ./events.sh:/lab/events.sh:ro
       - ./repair.sh:/lab/repair.sh:ro
+      - ./n4.sh:/lab/n4.sh:ro
       - ./gnb.yaml:/lab/gnb.yaml:ro
       - ./start.sh:/lab/start.sh:ro
     read_only: true

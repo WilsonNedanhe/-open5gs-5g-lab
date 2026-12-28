@@ -83,6 +83,9 @@ h2 svg{color:#646c84}
 .link.dim{stroke:#adb0c3;stroke-dasharray:4 5}
 .interface rect{stroke:#dfdff0;fill:white}
 .interface text{font-weight:570;font-size:11.5px;fill:#6b7192}
+.link.warning,.interface.warning rect{stroke:#e8911b}
+.interface.warning rect{fill:#fff3dd}
+.interface.warning text{fill:#9e5400}
 .lower{display:grid;grid-template-columns:minmax(0,1.67fr) minmax(0,1fr);gap:var(--space)}
 .text-link{gap:7px;font-size:13px;font-weight:590;letter-spacing:-.1px;color:var(--purple);width:fit-content}
 .text-link svg{width:16px}
@@ -151,6 +154,9 @@ dl div+div{border-top:1px solid var(--line)}
 .dialog-buttons{margin-top:24px}
 .choices{display:grid;gap:9px;margin-top:18px}
 .choices button{border:1px solid var(--line);border-radius:10px;padding:14px;gap:12px;font-size:14px;font-weight:550}
+.choices small{display:block;color:var(--muted);font-weight:450;line-height:1.45;margin-top:4px}
+.choices button[data-action="incident"]{text-align:left}
+dialog dl+.hint{margin-top:14px}
 .choices svg{margin-left:auto;color:var(--muted)}
 ol{margin:0;padding-left:22px}
 li+li{margin-top:8px}
@@ -225,18 +231,24 @@ dialog.wide{width:96vw}
 .legend #unknown-key{order:-1}
 @media (max-width:680px){.legend{column-gap:12px;row-gap:7px}.legend #unknown-key{order:0}}
 @media (max-width:385px){.source .menu{max-width:88vw}.actions{gap:7px}.actions .button{padding:0 9px;gap:5px}}
-#probe{color:#48516b;font-size:13px}
-@media(max-width:840px){
+#pfcp,#probe{color:#48516b;font-size:13px}
+@media(max-width:960px){
   .actions{flex-wrap:wrap}
   .heading:has(#probe:not([hidden])){align-items:flex-start;flex-direction:column}
 }
-@media(max-width:480px){
+@media(max-width:585px){
+  .actions:has(#pfcp:not([hidden])){display:grid;grid-template-columns:1fr 1fr;width:100%}
+  #pfcp:not([hidden])~.source{grid-column:1/-1}
+  #pfcp:not([hidden])~.source .button{width:100%}
+  .actions:has(#pfcp:not([hidden])) .button{justify-content:center}
   .actions:has(#probe:not([hidden])){position:relative}
   #probe:not([hidden])+.source{position:static}
-  #probe,#probe:not([hidden])+.source .button{font-size:12px;padding:0 9px;gap:6px}
+  #pfcp,#probe,#probe:not([hidden])+.source .button{font-size:12px;padding:0 6px;gap:5px}
   #probe:not([hidden])+.source .menu{right:0;left:auto}
 }
 @media(max-width:350px){
+  .choices button[data-action="incident"]{flex-wrap:wrap;gap:8px}
+  .choices button[data-action="incident"]>span:nth-child(2){order:1;width:100%}
   #probe,#probe:not([hidden])+.source,#probe:not([hidden])+.source .button{width:100%;justify-content:center}
 }
 
