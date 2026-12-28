@@ -56,6 +56,11 @@ def display(report, as_json):
         if event["event"] == "opened":
             print(f"  OPENED {event['title']}. {event['meaning']}")
             print("  Observed: " + ", ".join(f"{k}={v:g}" for k, v in event["evidence"].items()))
+            if finding := event.get("diagnosis"):
+                print(f"  {finding['level'].capitalize()} · {finding['title']}. {finding['explanation']}")
+                for record in finding["timeline"]:
+                    when = datetime.fromtimestamp(record["time"], timezone.utc)
+                    print(f"    {when:%H:%M:%S} UTC  {record['source']} · {record['message']}")
             print(f"  First check ({event['prioritized_by']}): {event['first_check']}")
             print(f"  Recovery test: {event['recovery']}")
         else:

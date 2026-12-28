@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass, field
 
+from .diagnosis import diagnose, timeline
 from .model import prioritize
 from .runbooks import FUNCTIONS, GUIDES
 from .telemetry import Snapshot
@@ -115,7 +116,11 @@ class Monitor:
                 if name == "registration":
                     evidence["minimum_ues"] = self.min_ues
                 incident = self.active[name] = Incident(evidence)
-                events.append(self._open(name, snapshot.values, evidence))
+                opened = self._open(name, snapshot.values, evidence)
+                finding = diagnose(name, snapshot)
+                if finding:
+                    opened["diagnosis"] = finding
+                events.append(opened)
             if incident is None:
                 continue
 
@@ -147,5 +152,6 @@ class Monitor:
             "unknown": unknown,
             "waiting": waiting,
             "metrics": snapshot.values,
+            "timeline": timeline(snapshot.log_times),
             "events": events,
         }

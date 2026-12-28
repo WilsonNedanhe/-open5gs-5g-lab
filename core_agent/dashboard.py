@@ -54,6 +54,7 @@ class History:
         return {
             "time": stamp, "series": list(self.series),
             "incidents": incidents + list(self.resolved),
+            "timeline": report["timeline"],
             "active": report["active"], "unknown": report["unknown"],
             "waiting": report["waiting"], "status": report["status"],
         }
@@ -66,6 +67,14 @@ FAULTS = {
     "traffic": {"n3_out_pps": 0},
     "upf": {"upf": 0},
     "pcf": {"pcf": 0},
+}
+
+# Event times relative to a simulated observation, independent of live logs.
+DEMO_LOGS = {
+    "registration": {"ng_failed": 12},
+    "authentication": {"ng_setup": 40, "auth_reject": 8},
+    "session": {"registered": 32, "pdu_reject": 9},
+    "traffic": {"pfcp_up": 75, "pdu_active": 55, "pfcp_down": 15},
 }
 
 
@@ -91,7 +100,8 @@ def replay(fault, now):
             values.update(FAULTS[problem])
         if problem == "upf":
             del values["n3_in_pps"], values["n3_out_pps"]
-        return history.observe(Snapshot(values, dict.fromkeys(values, stamp)), stamp)
+        times = {key: stamp - age for key, age in DEMO_LOGS.get(problem, {}).items()}
+        return history.observe(Snapshot(values, dict.fromkeys(values, stamp), times), stamp)
 
     for i in range(len(ues)):
         current = frame(i, now - (35 - i) * 60, fault if i >= 32 else previous.get(i))

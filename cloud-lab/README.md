@@ -47,6 +47,24 @@ If port 9090 is occupied, export `LAB_PROM_PORT=19090` and
 the agent. Only Prometheus publishes a Docker port, bound to host loopback.
 Keep the dashboard on loopback or behind an authenticated private proxy.
 
+## Inspect events
+
+Open **Event timeline** below the topology. On a healthy boot expect NG
+Setup, PFCP association, registration, a UPF session, PDU session acceptance
+and UE echo success. CoreScope shows the most recent occurrence of each
+recognized message in this boot. It records time to the nearest second.
+Rows in the same second cannot establish ordering. Use
+`python3 -m core_agent --once --cloud-lab --json` for the same timeline.
+
+The [guest classifier](events.sh) matches log formats from the pinned
+Open5GS and UERANSIM releases. It forwards the console to Docker as before
+and writes one timestamp per recognized event in guest memory. The
+`corescope-probe` job scrapes `corescope_event_time_seconds{event="..."}`
+and `corescope_events_published_seconds`. The only event labels come from a
+fixed list. Prometheus and the dashboard receive no raw log lines from the
+classifier. Keep Docker logs private because they can contain subscriber
+identifiers. Recheck the message patterns when upgrading either release.
+
 ## What the measurements cover
 
 | Segment | Implementation | Evidence |
@@ -82,8 +100,10 @@ LAB_N6_DRILL=1 docker compose -f cloud-lab/compose.yaml up -d --no-deps --force-
 
 After 12 successful pings, the private data host ignores echo requests for
 25 seconds. Registration and the PDU session should remain active. Look for
-**UE to N6 echo test failed**, then **Verifying** and **Recovered**. Inspect
-the incident to see the recorded metrics and suggested checks. The timer
+**UE to N6 echo test failed**, then **Verifying** and **Recovered**. Open
+the incident and check that the N6 host disabled replies before the probe
+failed. The explanation should identify the lab drill when both events
+were available at detection. The timer
 in the test fixture restores replies. The agent observes the result and
 never changes network configuration. The drill repeats on each boot of
 that container. Return to normal operation by running

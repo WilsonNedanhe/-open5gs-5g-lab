@@ -1,0 +1,84 @@
+"""Correlate metric faults with bounded, classified log evidence."""
+
+# A key has only one timestamp, for its most recent occurrence in this boot.
+# Source and display text are local constants, never strings from logs.
+EVENTS = {
+    "ng_setup": ("gNB", "NG Setup succeeded"),
+    "ng_failed": ("gNB", "NG Setup failed"),
+    "pfcp_up": ("SMF", "PFCP association established with the UPF"),
+    "pfcp_down": ("SMF", "PFCP association or heartbeat lost"),
+    "registered": ("AMF", "Registration completed"),
+    "auth_reject": ("UE", "Authentication rejected"),
+    "reg_reject": ("UE", "Registration rejected"),
+    "upf_session": ("UPF", "User-plane session added"),
+    "pdu_active": ("UE", "PDU session established"),
+    "pdu_reject": ("UE", "PDU session establishment rejected"),
+    "echo_disabled": ("N6 host", "Lab drill disabled ICMP replies"),
+    "probe_lost": ("Probe", "UE echo failed"),
+    "echo_enabled": ("N6 host", "Lab drill restored ICMP replies"),
+    "probe_ok": ("Probe", "UE echo succeeded"),
+}
+
+ACCESS = ("ng_setup", "ng_failed", "auth_reject", "reg_reject", "registered")
+SESSION = ("registered", "pfcp_up", "pfcp_down", "upf_session", "pdu_active", "pdu_reject")
+DATA = SESSION + ("echo_disabled", "probe_lost", "echo_enabled", "probe_ok")
+SCOPES = {
+    "registration": ("registered", ACCESS),
+    "authentication": ("rejects_5m", ACCESS),
+    "session": ("sessions", SESSION),
+    "traffic": ("n3_in_pps", DATA),
+    "reachability": ("n6_success", DATA),
+}
+
+
+def timeline(times):
+    return [
+        {"time": times[key], "source": EVENTS[key][0], "message": EVENTS[key][1]}
+        for key in sorted((k for k in EVENTS if k in times), key=times.get)
+    ]
+
+
+def diagnose(name, snapshot):
+    """Freeze the relevant evidence at detection. No log can change fault state."""
+    if name not in SCOPES:
+        return None
+    signal, scope = SCOPES[name]
+    observed = snapshot.stamps[signal]
+    times = {key: t for key, t in snapshot.log_times.items()
+             if key in scope and 0 <= observed - t <= 300}
+    if not times:
+        return None
+
+    def recent(event, cleared_by, seconds=60):
+        return (event in times and observed - times[event] <= seconds
+                and times[event] > times.get(cleared_by, -1))
+
+    def finding(level, title, explanation):
+        return {"level": level, "title": title, "explanation": explanation,
+                "observed": observed, "timeline": timeline(times)}
+
+    if (name == "reachability" and recent("echo_disabled", "echo_enabled", 25)
+            and recent("probe_lost", "probe_ok", 25)
+            and times["probe_lost"] > times["echo_disabled"]):
+        return finding("observed", "N6 host suppressed echo replies",
+                       "The lab host recorded ICMP suppression before the failed UE probe. "
+                       "This explains the missing echo reply. Other data services were not tested.")
+    if name in ("registration", "authentication"):
+        if recent("auth_reject", "registered", 300) and snapshot.values.get("rejects_5m", 0) > 0:
+            return finding("corroborated", "Authentication rejection",
+                           "The UE received a rejection and the AMF reject counter increased. "
+                           "The underlying provisioning or authentication cause remains unverified.")
+        if name == "registration" and recent("reg_reject", "registered"):
+            return finding("likely", "Registration rejected by the core",
+                           "The UE received a registration reject. Check the NAS cause in the AMF log.")
+        if name == "registration" and recent("ng_failed", "ng_setup"):
+            return finding("likely", "N2 setup failure",
+                           "The gNB reported failed NG Setup. Check PLMN and TAC alignment with the AMF.")
+    if name == "session" and recent("pdu_reject", "pdu_active"):
+        return finding("likely", "PDU session request rejected",
+                       "The UE reported a rejected session request. Check the DNN, slice and subscriber profile.")
+    if name in ("session", "traffic", "reachability") and recent("pfcp_down", "pfcp_up"):
+        return finding("likely", "N4 association disrupted",
+                       "The SMF reported a PFCP problem with the UPF. Verify the N4 path and association state.")
+    return finding("inconclusive", "Cause unresolved",
+                   "The available events provide context but do not establish why this check failed.")

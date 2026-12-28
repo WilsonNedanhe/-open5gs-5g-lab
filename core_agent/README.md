@@ -127,6 +127,43 @@ covers only enabled checks. The JSON fields `active`, `unknown` and `waiting`
 show confirmation counts, unavailable checks and unresolved authentication
 evidence respectively. Recovery events include the opening and current values.
 
+## Event correlation
+
+In the cloud lab, select **Event timeline** below the topology for the latest
+classified events. **View investigation** opens the evidence for an incident.
+Open **Incidents** to revisit it after recovery. Demo scenarios use a separate
+simulated timeline. The original Prometheus deployment requires no log reader
+and continues to work with metrics alone.
+
+The [correlation rules](diagnosis.py) match a fault to events from relevant
+functions in the five minutes up to the fault measurement. The dashboard
+keeps this evidence with the incident even if the underlying timeline changes.
+Only the latest occurrence of each event type is available. Missing events
+can leave a cause unresolved. Events that arrive after detection do not
+rewrite opening evidence.
+
+| Finding | Evidence |
+| --- | --- |
+| Observed | The private N6 host recorded the drill disabling replies, followed by a probe failure within the 25-second drill. |
+| Corroborated | A UE authentication rejection and an AMF reject counter increase agree within five minutes. The reason for the rejection still needs investigation. |
+| Likely | A failed NG Setup, registration rejection, PDU rejection or PFCP loss in the prior 60 seconds supports a matching metric fault. |
+| Unresolved | The available events provide context without a specific cause. With no relevant events the agent uses its existing metric evidence and runbook. |
+
+A same-time or newer success for the corresponding check suppresses the
+associated failure hypothesis. An unavailable exporter or publication time
+older than 30 seconds removes the log context. Logs never open or close a
+fault. In particular, seeing the N6 host resume replies cannot substitute
+for two successful UE probes. The matching windows are lab policy for one
+simulated UE. Aggregate time correlation cannot identify a subscriber in a
+multi-UE deployment.
+
+With `--cloud-lab --json`, look for `timeline` at the top level and
+`diagnosis` on opening events. The latter includes the fault measurement
+time, finding, explanation and supporting timeline. Times are Unix seconds.
+Log text, subscriber identifiers and event labels are excluded from model
+inputs. The [guest setup](../cloud-lab/README.md#inspect-events) describes
+the classifier and the Prometheus metrics.
+
 ## Optional local AI triage
 
 With `--ai-port`, the agent asks a local language model to choose the most

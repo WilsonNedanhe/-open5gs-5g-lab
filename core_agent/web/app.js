@@ -156,8 +156,9 @@ function analysis(unavailable) {
       <p>${item?item.recovery:summary}</p>
       ${item?detailsLink(item):""}`
   }else{
-    label=item.prioritized_by==="local_model"?"Local AI":"Open5GS"
-    content=`<h3>${item.title}</h3><p>${describe(item)} ${item.first_check}</p>${detailsLink(item)}`
+    const finding=item.diagnosis
+    label=finding ? diagnosisLevel(finding) : item.prioritized_by==="local_model"?"Local AI":"Open5GS"
+    content=`<h3>${item.title}</h3><p>${describe(item)} ${finding?.explanation || item.first_check}</p>${detailsLink(item)}`
   }
   el("method").innerHTML=label?`<span class="tag">${label}</span>`:""
   const verification=item && !unavailable ? progress(item.resolved?2:data.active[item.id]) : ""
@@ -194,6 +195,23 @@ const sourceLinks=g=>`<h4>Open5GS references</h4><div class="refs">${g.sources.m
 }).join("")}</div>`
 const evidence = values=> `<dl>${Object.entries(values).map(([k,v])=>`<div><dt>${labels[k]||k}</dt><dd>${num(v)}</dd></div>`).join("")}</dl>`
 const hint=(text)=>`<div class="hint">${text}</div>`
+const diagnosisLevel=d=>({observed:"Observed",corroborated:"Corroborated",likely:"Likely",inconclusive:"Unresolved"})[d.level]
+function eventList(entries){
+  if(!entries.length) return empty("No classified events available")
+  return `<ol class="event-list">${entries.map(e=>`<li>
+    <time title="${new Date(e.time*1000).toLocaleString()}">${time(e.time)}</time>
+    <span class="tag">${e.source}</span><span>${e.message}</span>
+  </li>`).join("")}</ol>`
+}
+function diagnosis(d){
+  if(!d) return ""
+  return `<section class="finding">
+    <h4>${d.title} <span class="tag">${diagnosisLevel(d)}</span></h4>
+    <p>${d.explanation}</p>
+    <h4>${live()?"Related log events":"Simulated log events"}</h4>
+    ${eventList(d.timeline)}
+  </section>`
+}
 function investigation(e){
   if(!e) return ["History",empty("This incident is no longer in recent history.")]
   const score=e.resolved?2:data.active[e.id]
@@ -202,6 +220,7 @@ function investigation(e){
   return [e.title,`
     <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${time(e.opened)}</div>
     <p>${e.meaning}</p>
+    ${diagnosis(e.diagnosis)}
     <h4>Evidence at detection</h4>${evidence(e.evidence)}
     <h4>First check · ${method}</h4>${hint(e.first_check)}
     ${progress(score)}
@@ -216,6 +235,9 @@ function investigation(e){
 }
 
 function detail(type,id) {
+  if(type==="timeline")return [live()?"Lab event timeline":"Simulated event timeline",`
+    <p>${live()?"Latest occurrence of each event during this guest boot. Times show when the guest classified the log messages.":"These events belong to the simulated scenario."}</p>
+    ${eventList(data.timeline)}`]
   if(type==="incident") return investigation(byKey(id))
   if(type==="guide"){
     const g=config.guides[id]
@@ -337,11 +359,18 @@ function render(){
     "Some checks are unavailable · "+data.unknown.map(id=>id.length===3?id.toUpperCase():id).join(", ")
   cards()
   el("map").innerHTML=topology(statuses(),mobile.matches)
+  const events=data.timeline || []
+  const newest=events.at(-1)
+  el("timeline").hidden=!cloud() && (live() || !newest)
+  el("timeline").innerHTML=`${icon("clock",17)}<b>${live()?"Event timeline":"Simulated timeline"}</b>
+    <span class="tag">${events.length}</span>
+    <span>${newest?`${time(newest.time)} · ${newest.source} · ${newest.message}`:"No events available"}</span>
+    ${icon("right",17)}`
   el("unknown-key").hidden=!Object.values(statuses()).includes("unknown")
   el("recent").innerHTML=incidentTable(data.incidents.slice(0,4),true)
   results()
   analysis(unavailable)
-  if(dialog && ["incident","metric","expand","node","alerts"].includes(dialog.type)){
+  if(dialog && ["incident","metric","expand","node","alerts","timeline"].includes(dialog.type)){
     const pos=el("dialog").scrollTop
     openDialog(dialog.type,dialog.id)
     el("dialog").scrollTop=pos

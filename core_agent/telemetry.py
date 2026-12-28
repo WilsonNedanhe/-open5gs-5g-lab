@@ -1,13 +1,14 @@
-"""One instant Prometheus query. Only aggregate values enter the agent."""
+"""One instant Prometheus query for aggregates and allowlisted event times."""
 
 import json
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from .diagnosis import EVENTS
 from .runbooks import FUNCTIONS
 
 
@@ -15,6 +16,7 @@ from .runbooks import FUNCTIONS
 class Snapshot:
     values: dict[str, float]
     stamps: dict[str, float]  # actual scrape times, not query evaluation times
+    log_times: dict[str, int] = field(default_factory=dict)
 
 
 # Each entry is (lab job suffix, metric, aggregation). Counters use increase
@@ -60,6 +62,12 @@ def query(cloud_lab: bool = False) -> str:
             value = aggregation.format(metric + job)
             parts.append(f'label_replace({value}, "signal", "{name}", "", ".*")')
             parts.append(f'label_replace({measured}, "signal", "{name}_ts", "", ".*")')
+        # Keep only the fixed event label and the latest receipt time.
+        live = f"and on(job, instance) (up{job} == 1)"
+        parts.append(f'label_replace(max by(event) (corescope_event_time_seconds{job} {live}), '
+                     '"signal", "event", "", ".*")')
+        parts.append(f'label_replace(min(corescope_events_published_seconds{job} {live}), '
+                     '"signal", "published", "", ".*")')
     return " or ".join(parts)
 
 
@@ -70,9 +78,19 @@ class TelemetryError(Exception):
 def parse(payload: dict, now: float) -> Snapshot:
     if payload["status"] != "success" or payload["data"]["resultType"] != "vector":
         raise ValueError("Expected a successful Prometheus instant vector")
-    samples = {}
+    samples, times = {}, {}
     for row in payload["data"]["result"]:
         label = row["metric"]["signal"]
+        if label == "event":
+            event = row["metric"].get("event")
+            if event in EVENTS:
+                try:
+                    stamp = float(row["value"][1])
+                except (ValueError, TypeError, OverflowError, IndexError, KeyError):
+                    continue
+                if stamp.is_integer() and 0 < stamp <= now:
+                    times[event] = int(stamp)
+            continue
         if label in samples:
             raise ValueError("Duplicate aggregate")
         samples[label] = float(row["value"][1])
@@ -86,7 +104,10 @@ def parse(payload: dict, now: float) -> Snapshot:
         if not math.isfinite(value) or value < 0 or (name in (*FUNCTIONS, "n6_success") and value not in (0, 1)):
             continue
         values[name], stamps[name] = value, stamp
-    return Snapshot(values, stamps)
+    published = samples.get("published", 0)
+    if not 0 <= now - published <= 30:
+        times.clear()
+    return Snapshot(values, stamps, {k: t for k, t in times.items() if t <= published})
 
 
 def poll(base_url: str, *, cloud_lab: bool = False) -> Snapshot:

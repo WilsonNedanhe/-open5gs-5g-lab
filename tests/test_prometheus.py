@@ -42,6 +42,9 @@ class Targets(BaseHTTPRequestHandler):
                 f'corescope_n3_tx_packets_total {time.monotonic():.3f}\n'
                 'corescope_ue_n6_success 1\n'
                 f'corescope_ue_n6_checked_seconds {self.server.measured}\n'
+                f'corescope_events_published_seconds {self.server.measured}\n'
+                f'corescope_event_time_seconds{{event="registered"}} {self.server.measured - 3}\n'
+                f'corescope_event_time_seconds{{event="untrusted"}} {self.server.measured}\n'
             ),
         }
         self.send_response(200)
@@ -103,6 +106,7 @@ class PrometheusIntegration(unittest.TestCase):
                 # original measurement time, including for the N3 counters.
                 cloud = poll("http://" + address, cloud_lab=True)
                 self.assertEqual(cloud.values["n6_success"], 1)
+                self.assertEqual(cloud.log_times, {"registered": targets.measured - 3})
                 for key in ("n6_success", "n3_in_pps", "n3_out_pps"):
                     self.assertEqual(cloud.stamps[key], targets.measured)
                 targets.measured -= 60
@@ -111,6 +115,7 @@ class PrometheusIntegration(unittest.TestCase):
                     time.sleep(0.1)
                     cloud = poll("http://" + address, cloud_lab=True)
                 self.assertEqual(cloud.values["upf"], 1)
+                self.assertFalse(cloud.log_times)
                 self.assertTrue({"n6_success", "n3_in_pps", "n3_out_pps"}.isdisjoint(cloud.values))
             finally:
                 process.terminate()

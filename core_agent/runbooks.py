@@ -78,7 +78,7 @@ GUIDES = {
     ),
     "reachability": Guide(
         "UE to N6 echo test failed",
-        "The simulated UE could not reach the private data host through its tunnel. A PDU session alone cannot establish reachability.",
+        "The simulated UE received no ICMP reply through its tunnel. A PDU session alone cannot establish reachability.",
         (
             "Confirm the UE has a PDU session and uesimtun0 is up, then inspect both N3 link directions.",
             "Check whether the private N6 host answers ICMP, then verify UPF forwarding and the return route to the UE subnet.",

@@ -36,7 +36,10 @@ python3 -m core_agent.dashboard --cloud-lab --interval 5
 ```
 
 Open [CoreScope](http://127.0.0.1:3100) to see the live session, N3 traffic
-and the private N6 echo result. The startup check waits for two fresh passes.
+and the private N6 echo result. Choose **Event timeline** below the topology
+to follow setup, registration and data delivery. Open an incident to see
+[which events support its diagnosis](core_agent/README.md#event-correlation).
+The startup check waits for two fresh passes.
 The [cloud lab guide](cloud-lab/README.md) covers resources, an optional
 recovery drill and shutdown. This deployment runs separately from the
 original lab below.

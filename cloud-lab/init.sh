@@ -67,6 +67,25 @@ peer_mac=$(/sbin/ip netns exec gnb cat /sys/class/net/n3-gnb/address)
 /sbin/ip neigh replace 198.18.0.10 lladdr "$peer_mac" nud permanent dev n3
 /sbin/ip -n gnb neigh replace 198.18.0.9 lladdr "$(cat /sys/class/net/n3/address)" nud permanent dev n3-gnb
 
+# Start collecting before registration so rejected attempts are visible even
+# if the UE never gets a tunnel. The FIFO reader retains the original console.
+mkdir -p /run/events
+mkfifo /run/lab-log
+sh /events.sh /run/events < /run/lab-log &
+exec > /run/lab-log 2>&1
+httpd -p 10.0.2.15:9095 -h /probe
+publish() {
+    printf 'corescope_events_published_seconds %s\n' "$(date +%s)" > /probe/tmp
+    for file in /run/events/*; do
+        [ -f "$file" ] || continue
+        printf 'corescope_event_time_seconds{event="%s"} %s\n' "${file##*/}" "$(cat "$file")" >> /probe/tmp
+    done
+    if [ -f /run/measurement ]; then
+        cat /run/measurement >> /probe/tmp
+    fi
+    mv /probe/tmp /probe/metrics
+}
+
 cd /opt/open5gs
 sed -i '/^  ngap:/,/address:/s/127.0.0.5/198.18.0.5/' etc/open5gs/amf.yaml
 sed -i '/^  gtpu:/,/address:/s/127.0.0.7/198.18.0.9/' etc/open5gs/upf.yaml
@@ -101,10 +120,10 @@ echo "LAB: starting simulated UE"
 # Before the first tunnel exists no probe can run. Leave the observation
 # unknown until the UE has an IPv4 address. Later tunnel losses are failures.
 until /sbin/ip -n ue -4 addr show dev uesimtun0 2>/dev/null | grep -q 'inet '; do
-    sleep 1
+    publish
+    sleep 2
 done
 # The only data destination is the isolated N6 peer. No UE default route exists.
-httpd -p 10.0.2.15:9095 -h /probe
 previous=unknown
 passes=0
 while true; do
@@ -116,14 +135,15 @@ while true; do
         echo "LAB: UE to N6 echo success=$result"
         previous=$result
     fi
-    printf '# TYPE corescope_ue_n6_success gauge\ncorescope_ue_n6_success %s\n' "$result" > /probe/tmp
-    printf 'corescope_ue_n6_checked_seconds %s\n' "$(date +%s)" >> /probe/tmp
+    printf '# TYPE corescope_ue_n6_success gauge\ncorescope_ue_n6_success %s\n' "$result" > /run/current
+    printf 'corescope_ue_n6_checked_seconds %s\n' "$(date +%s)" >> /run/current
     for direction in rx tx; do
         metric="corescope_n3_${direction}_packets_total"
         packets=$(cat "/sys/class/net/n3/statistics/${direction}_packets")
-        printf '# TYPE %s counter\n%s %s\n' "$metric" "$metric" "$packets" >> /probe/tmp
+        printf '# TYPE %s counter\n%s %s\n' "$metric" "$metric" "$packets" >> /run/current
     done
-    mv /probe/tmp /probe/metrics
+    mv /run/current /run/measurement
+    publish
     # Optional drill, once per boot. Only the guest's private data host
     # stops replying. Registration, the PDU session and scrapes continue.
     if [ "$N6_DRILL" = 1 ] && [ "$result" = 1 ]; then
@@ -131,9 +151,11 @@ while true; do
         if [ "$passes" = 12 ]; then
             echo "LAB: suspending private N6 echo replies for 25 seconds"
             /sbin/ip netns exec dn sh -c '
-                echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_all
+                echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_all || exit 1
+                echo "LAB: private N6 echo replies disabled"
                 sleep 25
-                echo 0 > /proc/sys/net/ipv4/icmp_echo_ignore_all
+                echo 0 > /proc/sys/net/ipv4/icmp_echo_ignore_all || exit 1
+                echo "LAB: private N6 echo replies enabled"
             ' &
         fi
     fi

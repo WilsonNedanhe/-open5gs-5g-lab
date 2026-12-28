@@ -10,11 +10,11 @@ esac
 # Append only this lab's generated UE profile in volatile storage.
 cd /tmp
 test -s /profile/ue.yaml
-cp /profile/ue.yaml /lab/gnb.yaml .
+cp /profile/ue.yaml /lab/gnb.yaml /lab/events.sh .
 cp /lab/init.sh init
 chmod 700 init
 cp /guest.cpio /tmp/boot.cpio
-printf '%s\n' init ue.yaml gnb.yaml | cpio -o -H newc >> /tmp/boot.cpio
+printf '%s\n' init ue.yaml gnb.yaml events.sh | cpio -o -H newc >> /tmp/boot.cpio
 
 # Software emulation needs neither host SCTP, host TUN nor privileged Docker.
 exec qemu-system-x86_64 \
