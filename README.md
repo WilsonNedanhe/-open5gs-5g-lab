@@ -44,6 +44,10 @@ The [cloud lab guide](cloud-lab/README.md) covers resources, an optional
 recovery drill and shutdown. This deployment runs separately from the
 original lab below.
 
+For an operator-approved, reversible change in the disposable guest, see
+the [controlled N6 repair exercise](cloud-lab/REPAIR.md). The standard
+deployment stays read-only.
+
 ## Architecture
 
 ```mermaid

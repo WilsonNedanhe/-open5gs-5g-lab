@@ -195,6 +195,30 @@ const sourceLinks=g=>`<h4>Open5GS references</h4><div class="refs">${g.sources.m
 }).join("")}</div>`
 const evidence = values=> `<dl>${Object.entries(values).map(([k,v])=>`<div><dt>${labels[k]||k}</dt><dd>${num(v)}</dd></div>`).join("")}</dl>`
 const hint=(text)=>`<div class="hint">${text}</div>`
+const repairStages={
+  pending:["Awaiting review","Only a local operator can approve this trial. The controller rechecks the fault before applying the change."],
+  verifying:["Verifying repair","Replies are temporarily enabled. The guest rolls back after 35 seconds unless the controller confirms two fresh health checks."],
+  committed:["Repair committed","The guest accepted the change after verification. The monitor checks recovery independently."],
+  rolled_back:["Repair rolled back","The guest restored the drill’s previous setting. The exercise timer will return the host to normal."],
+  rejected:["Repair declined","The guest skipped the repair. The exercise timer will restore replies."],
+  expired:["Approval expired","No repair was applied. The exercise timer will restore replies."],
+}
+function repairDetails(trial, current){
+  if(!trial)return ""
+  const [label,description]=repairStages[trial.stage]
+  const review=current && trial.stage==="pending"
+  return `<section class="finding">
+    <h4>N6 repair · ${label}</h4>
+    <p>${description}</p>
+    <dl><div><dt>Trial</dt><dd>${trial.id}</dd></div>
+    <div><dt>Stage recorded</dt><dd>${time(trial.changed)}</dd></div>
+    <div><dt>Target</dt><dd>Private N6 host</dd></div>
+    <div><dt>Action</dt><dd>Enable ICMP replies</dd></div></dl>
+    ${review?`<p>The guest will undo the repair after 35 seconds unless two fresh health checks pass and the controller commits it.</p>
+       <p>Review in a local terminal before ${time(trial.changed+55)}. The command prints the approval and rejection options if the checks pass.</p>
+       <code>python3 -m core_agent.repair</code>`:""}
+  </section>`
+}
 const diagnosisLevel=d=>({observed:"Observed",corroborated:"Corroborated",likely:"Likely",inconclusive:"Unresolved"})[d.level]
 function eventList(entries){
   if(!entries.length) return empty("No classified events available")
@@ -220,6 +244,7 @@ function investigation(e){
   return [e.title,`
     <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${time(e.opened)}</div>
     <p>${e.meaning}</p>
+    ${repairDetails(e.repair,false)}
     ${diagnosis(e.diagnosis)}
     <h4>Evidence at detection</h4>${evidence(e.evidence)}
     <h4>First check · ${method}</h4>${hint(e.first_check)}
@@ -235,6 +260,7 @@ function investigation(e){
 }
 
 function detail(type,id) {
+  if(type==="repair")return ["Controlled repair",repairDetails(data.repair,true) || empty("No current trial information")]
   if(type==="timeline")return [live()?"Lab event timeline":"Simulated event timeline",`
     <p>${live()?"Latest occurrence of each event during this guest boot. Times show when the guest classified the log messages.":"These events belong to the simulated scenario."}</p>
     ${eventList(data.timeline)}`]
@@ -362,6 +388,11 @@ function render(){
   const events=data.timeline || []
   const newest=events.at(-1)
   el("timeline").hidden=!cloud() && (live() || !newest)
+  const trial=cloud() && data.repair
+  el("repair").hidden=!trial
+  el("repair").innerHTML=trial?`<button data-action="repair">
+    ${icon("settings",18)}<b>N6 repair</b><span>${repairStages[trial.stage][0]}</span>
+    <strong>${trial.stage==="pending"?"Review plan":"View details"}</strong>${icon("right",16)}</button>`:""
   el("timeline").innerHTML=`${icon("clock",17)}<b>${live()?"Event timeline":"Simulated timeline"}</b>
     <span class="tag">${events.length}</span>
     <span>${newest?`${time(newest.time)} · ${newest.source} · ${newest.message}`:"No events available"}</span>
@@ -370,7 +401,7 @@ function render(){
   el("recent").innerHTML=incidentTable(data.incidents.slice(0,4),true)
   results()
   analysis(unavailable)
-  if(dialog && ["incident","metric","expand","node","alerts","timeline"].includes(dialog.type)){
+  if(dialog && ["incident","metric","expand","node","alerts","timeline","repair"].includes(dialog.type)){
     const pos=el("dialog").scrollTop
     openDialog(dialog.type,dialog.id)
     el("dialog").scrollTop=pos

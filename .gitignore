@@ -23,3 +23,6 @@ migration/*.gz
 # Python runtime
 __pycache__/
 *.py[cod]
+
+# Local lab repair audit
+.corescope/

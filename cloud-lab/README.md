@@ -91,6 +91,9 @@ and [Open5GS troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoo
 
 ## Optional recovery drill
 
+This short drill restores replies automatically. To test operator approval,
+verification and rollback, use the separate [controlled repair exercise](REPAIR.md).
+
 Start with a working lab and leave CoreScope open in live mode. This command
 **recreates the lab guest**. Expect a short metrics interruption during boot.
 

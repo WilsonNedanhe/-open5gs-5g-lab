@@ -42,11 +42,17 @@ class History:
             name = event["id"]
             if event["event"] == "opened":
                 self.opened[name] = {**event, "opened": stamp}
+                if name == "reachability" and report["repair"]:
+                    self.opened[name]["repair"] = report["repair"]
             else:
                 self.resolved.appendleft({
                     **self.opened.pop(name), "resolved": stamp,
                     "after": event["evidence"], "confirmed_at": event["confirmed_at"],
                 })
+        trial = report["repair"]
+        incident = self.opened.get("reachability")
+        if trial and incident and incident.get("repair", {}).get("id") == trial["id"]:
+            self.opened["reachability"] = {**incident, "repair": trial}
         self.series.append({
             "time": stamp, "metrics": snapshot.values, "count": len(self.opened),
         })
@@ -55,6 +61,7 @@ class History:
             "time": stamp, "series": list(self.series),
             "incidents": incidents + list(self.resolved),
             "timeline": report["timeline"],
+            "repair": trial,
             "active": report["active"], "unknown": report["unknown"],
             "waiting": report["waiting"], "status": report["status"],
         }

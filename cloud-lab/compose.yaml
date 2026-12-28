@@ -42,6 +42,7 @@ services:
       - profile:/profile:ro
       - ./init.sh:/lab/init.sh:ro
       - ./events.sh:/lab/events.sh:ro
+      - ./repair.sh:/lab/repair.sh:ro
       - ./gnb.yaml:/lab/gnb.yaml:ro
       - ./start.sh:/lab/start.sh:ro
     read_only: true

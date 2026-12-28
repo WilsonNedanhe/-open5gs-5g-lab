@@ -57,8 +57,9 @@ def diagnose(name, snapshot):
         return {"level": level, "title": title, "explanation": explanation,
                 "observed": observed, "timeline": timeline(times)}
 
-    if (name == "reachability" and recent("echo_disabled", "echo_enabled", 25)
-            and recent("probe_lost", "probe_ok", 25)
+    window = 105 if snapshot.trial else 25
+    if (name == "reachability" and recent("echo_disabled", "echo_enabled", window)
+            and recent("probe_lost", "probe_ok", window)
             and times["probe_lost"] > times["echo_disabled"]):
         return finding("observed", "N6 host suppressed echo replies",
                        "The lab host recorded ICMP suppression before the failed UE probe. "

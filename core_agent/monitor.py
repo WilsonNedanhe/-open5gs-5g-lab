@@ -13,6 +13,7 @@ class Incident:
     evidence: dict[str, float]
     last_seen: dict[str, float] = field(default_factory=dict)
     confirmations: int = 0
+    verifying_since: int | None = None
 
 
 class Monitor:
@@ -124,6 +125,23 @@ class Monitor:
             if incident is None:
                 continue
 
+            # A temporary improvement can disappear on watchdog rollback.
+            # The controller verifies on new observations independently.
+            if name == "reachability" and self.cloud_lab:
+                trial = snapshot.trial
+                if trial and trial.stage in ("pending", "verifying"):
+                    incident.verifying_since = trial.changed
+                if incident.verifying_since and status == "pass":
+                    # A fresh NG Setup in this single-UE lab also permits
+                    # independent recovery after a complete guest restart.
+                    rebooted = snapshot.log_times.get("ng_setup", 0) > incident.verifying_since
+                    finished = trial and trial.stage not in ("pending", "verifying")
+                    if not (finished and trial.probe_started > trial.changed or not trial and rebooted):
+                        waiting.append(name)
+                        incident.confirmations = 0
+                        continue
+                    incident.verifying_since = None
+
             if status != "pass":
                 incident.confirmations = 0
                 for key in keys:
@@ -153,5 +171,6 @@ class Monitor:
             "waiting": waiting,
             "metrics": snapshot.values,
             "timeline": timeline(snapshot.log_times),
+            "repair": asdict(snapshot.trial) if snapshot.trial else None,
             "events": events,
         }

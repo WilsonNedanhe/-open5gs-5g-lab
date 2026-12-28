@@ -83,6 +83,9 @@ publish() {
     if [ -f /run/measurement ]; then
         cat /run/measurement >> /probe/tmp
     fi
+    if [ -f /run/repair.prom ]; then
+        cat /run/repair.prom >> /probe/tmp
+    fi
     mv /probe/tmp /probe/metrics
 }
 
@@ -128,6 +131,7 @@ previous=unknown
 passes=0
 while true; do
     result=0
+    started=$(date +%s)
     if /sbin/ip netns exec ue ping -I uesimtun0 -c 1 -W 2 192.0.2.2 >/dev/null 2>&1; then
         result=1
     fi
@@ -137,6 +141,7 @@ while true; do
     fi
     printf '# TYPE corescope_ue_n6_success gauge\ncorescope_ue_n6_success %s\n' "$result" > /run/current
     printf 'corescope_ue_n6_checked_seconds %s\n' "$(date +%s)" >> /run/current
+    printf 'corescope_ue_n6_started_seconds %s\n' "$started" >> /run/current
     for direction in rx tx; do
         metric="corescope_n3_${direction}_packets_total"
         packets=$(cat "/sys/class/net/n3/statistics/${direction}_packets")
@@ -146,9 +151,11 @@ while true; do
     publish
     # Optional drill, once per boot. Only the guest's private data host
     # stops replying. Registration, the PDU session and scrapes continue.
-    if [ "$N6_DRILL" = 1 ] && [ "$result" = 1 ]; then
+    if [ "$N6_DRILL" != 0 ] && [ "$result" = 1 ]; then
         passes=$((passes + 1))
-        if [ "$passes" = 12 ]; then
+        if [ "$passes" = 12 ] && [ "$N6_DRILL" = repair ]; then
+            /sbin/ip netns exec dn sh /repair.sh "$N6_TRIAL" &
+        elif [ "$passes" = 12 ]; then
             echo "LAB: suspending private N6 echo replies for 25 seconds"
             /sbin/ip netns exec dn sh -c '
                 echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_all || exit 1

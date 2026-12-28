@@ -5,6 +5,12 @@ opens an incident and explains what to check. It watches for evidence that the
 affected function has recovered. It never restarts a service, edits a profile,
 sends UE traffic or executes a model response.
 
+The [controlled repair exercise](../cloud-lab/REPAIR.md) adds a separate
+local command for a single private N6 setting. Only the specially started
+exercise accepts a decision. Neither the monitor nor the web server can
+send repair commands. The dashboard and JSON report show the guest's
+latest `repair` status when available.
+
 ## CoreScope dashboard
 
 Run `python3 -m core_agent.dashboard` from the repository root and visit

@@ -13,10 +13,22 @@ from .runbooks import FUNCTIONS
 
 
 @dataclass(frozen=True)
+class Trial:
+    id: int
+    stage: str
+    changed: int
+    probe_started: int
+
+
+STAGES = ("pending", "verifying", "committed", "rolled_back", "expired", "rejected")
+
+
+@dataclass(frozen=True)
 class Snapshot:
     values: dict[str, float]
     stamps: dict[str, float]  # actual scrape times, not query evaluation times
     log_times: dict[str, int] = field(default_factory=dict)
+    trial: Trial | None = None
 
 
 # Each entry is (lab job suffix, metric, aggregation). Counters use increase
@@ -68,6 +80,9 @@ def query(cloud_lab: bool = False) -> str:
                      '"signal", "event", "", ".*")')
         parts.append(f'label_replace(min(corescope_events_published_seconds{job} {live}), '
                      '"signal", "published", "", ".*")')
+        # Preserve separate rows so multiple targets or stages fail closed.
+        for key in ("repair_id", "repair_stage_seconds", "ue_n6_started_seconds"):
+            parts.append(f'label_replace(corescope_{key}{job} {live}, "signal", "{key}", "", ".*")')
     return " or ".join(parts)
 
 
@@ -79,8 +94,11 @@ def parse(payload: dict, now: float) -> Snapshot:
     if payload["status"] != "success" or payload["data"]["resultType"] != "vector":
         raise ValueError("Expected a successful Prometheus instant vector")
     samples, times = {}, {}
+    stage = None
     for row in payload["data"]["result"]:
         label = row["metric"]["signal"]
+        if label == "repair_stage_seconds":
+            stage = row["metric"].get("stage")
         if label == "event":
             event = row["metric"].get("event")
             if event in EVENTS:
@@ -105,9 +123,18 @@ def parse(payload: dict, now: float) -> Snapshot:
             continue
         values[name], stamps[name] = value, stamp
     published = samples.get("published", 0)
+    trial = None
     if not 0 <= now - published <= 30:
         times.clear()
-    return Snapshot(values, stamps, {k: t for k, t in times.items() if t <= published})
+    elif stage in STAGES:
+        ticket = samples.get("repair_id", 0.0)
+        changed = samples["repair_stage_seconds"]
+        started = samples.get("ue_n6_started_seconds", 0.0)
+        if (ticket.is_integer() and 0 < ticket < 2**48
+                and started.is_integer() and 0 < started <= stamps.get("n6_success", 0)
+                and changed.is_integer() and 0 < changed <= published):
+            trial = Trial(int(ticket), stage, int(changed), int(started))
+    return Snapshot(values, stamps, {k: t for k, t in times.items() if t <= published}, trial)
 
 
 def poll(base_url: str, *, cloud_lab: bool = False) -> Snapshot:

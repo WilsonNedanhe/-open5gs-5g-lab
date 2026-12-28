@@ -42,6 +42,9 @@ class Targets(BaseHTTPRequestHandler):
                 f'corescope_n3_tx_packets_total {time.monotonic():.3f}\n'
                 'corescope_ue_n6_success 1\n'
                 f'corescope_ue_n6_checked_seconds {self.server.measured}\n'
+                f'corescope_ue_n6_started_seconds {self.server.measured - 1}\n'
+                'corescope_repair_id 13579\n'
+                f'corescope_repair_stage_seconds{{stage="verifying"}} {self.server.measured - 5}\n'
                 f'corescope_events_published_seconds {self.server.measured}\n'
                 f'corescope_event_time_seconds{{event="registered"}} {self.server.measured - 3}\n'
                 f'corescope_event_time_seconds{{event="untrusted"}} {self.server.measured}\n'
@@ -107,6 +110,9 @@ class PrometheusIntegration(unittest.TestCase):
                 cloud = poll("http://" + address, cloud_lab=True)
                 self.assertEqual(cloud.values["n6_success"], 1)
                 self.assertEqual(cloud.log_times, {"registered": targets.measured - 3})
+                self.assertEqual(cloud.trial.id, 13579)
+                self.assertEqual(cloud.trial.stage, "verifying")
+                self.assertEqual(cloud.trial.probe_started, targets.measured - 1)
                 for key in ("n6_success", "n3_in_pps", "n3_out_pps"):
                     self.assertEqual(cloud.stamps[key], targets.measured)
                 targets.measured -= 60
@@ -116,6 +122,7 @@ class PrometheusIntegration(unittest.TestCase):
                     cloud = poll("http://" + address, cloud_lab=True)
                 self.assertEqual(cloud.values["upf"], 1)
                 self.assertFalse(cloud.log_times)
+                self.assertIsNone(cloud.trial)
                 self.assertTrue({"n6_success", "n3_in_pps", "n3_out_pps"}.isdisjoint(cloud.values))
             finally:
                 process.terminate()
