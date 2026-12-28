@@ -50,6 +50,11 @@ def display(report, as_json):
     print()
     if "error" in report:
         print("  " + report["error"])
+    if check := report.get("session_check"):
+        print(f"  New PDU session · {check['state']}. {check['detail']}")
+    for group in report.get("investigations", []):
+        names = ", ".join([group["lead"], *group["related"]])
+        print(f"  {names} · {group['level']}. {group['reason']}")
     if report["metrics"]:
         print("  " + "  ".join(f"{k}={v:g}" for k, v in report["metrics"].items()))
     for event in report["events"]:
@@ -111,6 +116,8 @@ def main():
         report.update(monitor.observe(snapshot))
         display(report, args.json)
         if args.once:
+            if report["status"] == "clear" and report.get("session_check"):
+                return {"passed": 0, "failed": 1}.get(report["session_check"]["state"], 2)
             return {"clear": 0, "incident": 1, "unknown": 2}[report["status"]]
         time.sleep(args.interval)
 

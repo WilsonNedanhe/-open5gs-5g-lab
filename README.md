@@ -49,6 +49,11 @@ For an operator-approved, reversible change in the disposable guest, see
 the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard
 deployment stays read-only.
 
+Choose **Demo lab → Simulate fault → Concurrent faults** to compare a
+possible shared cause with separate failures. The agent checks event order
+and tracks recovery for every incident. The [new-session exercise](cloud-lab/REPAIR.md#verify-a-new-session-after-n4-repair)
+also tests whether the lab can establish another PDU session after N4 recovers.
+
 ## Architecture
 
 ```mermaid

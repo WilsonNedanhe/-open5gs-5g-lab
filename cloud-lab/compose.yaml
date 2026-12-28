@@ -45,6 +45,7 @@ services:
       - ./events.sh:/lab/events.sh:ro
       - ./repair.sh:/lab/repair.sh:ro
       - ./n4.sh:/lab/n4.sh:ro
+      - ./session-check.sh:/lab/session-check.sh:ro
       - ./gnb.yaml:/lab/gnb.yaml:ro
       - ./start.sh:/lab/start.sh:ro
     read_only: true

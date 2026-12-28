@@ -72,7 +72,7 @@ const statuses=()=> {
     const missing=data?.unknown.some(name=>nf(name)===id)
     states[id]=m[id]==null?"unknown":m[id]===0?"offline":affected?"warning":missing?"unknown":"healthy"
   }
-  if(cloud()) states.n4=association()[0]
+  if(cloud() || m.smf_peers!=null) states.n4=association()[0]
   return states
 }
 const age = t => {
@@ -155,9 +155,21 @@ const describe = e => {
 
 function analysis(unavailable) {
   const item=data.incidents[0]
+  const groups=data.investigations
   let content, label=""
   if(unavailable){
     content="<h3>Awaiting telemetry</h3><p>Prometheus has no usable samples. Existing incidents stay open until fresh evidence returns.</p>"
+  }else if(groups.length){
+    const count=groups.reduce((n,g)=>n+1+g.related.length,0)
+    label="Correlation"
+    content=`<h3>${count} faults · ${groups.length} investigation${groups.length>1?"s":""}</h3>
+      ${groups.map(g=>`<div class="cause">
+        <b>${titleOf(g.lead)}</b> <span class="tag">${diagnosisLevel(g)}</span>
+        <p>${g.reason}</p>${detailsLink(data.incidents.find(e=>e.id===g.lead))}
+      </div>`).join("")}`
+  }else if(data.session_check && (!item || item.resolved)){
+    content=`<h3>New PDU session · ${data.session_check.state}</h3>
+      <p>${data.session_check.detail}</p>${button("repair","View evidence","","text-link")}`
   }else if(!item || item.resolved){
     const summary=cloud() && data.status==="clear" ?
       "The simulated UE reached 192.0.2.2 through its PDU session. The dedicated N3 link is carrying packets in both directions." :
@@ -171,7 +183,8 @@ function analysis(unavailable) {
     content=`<h3>${item.title}</h3><p>${describe(item)} ${finding?.explanation || item.first_check}</p>${detailsLink(item)}`
   }
   el("method").innerHTML=label?`<span class="tag">${label}</span>`:""
-  const verification=item && !unavailable ? progress(item.resolved?2:data.active[item.id]) : ""
+  const verification=item && !unavailable && !groups.length && (!item.resolved || !data.session_check)
+    ? progress(item.resolved?2:data.active[item.id]) : ""
   el("analysis").innerHTML=content+verification
 }
 const progress=score=>`<div class="verification">
@@ -213,7 +226,7 @@ const repairStages={
   rejected:["Repair declined","The guest skipped the repair. The exercise timer handles final cleanup."],
   expired:["Approval expired","No repair was applied. The exercise timer handles final cleanup."],
 }
-function repairDetails(trial, current){
+function repairDetails(trial, current, check){
   if(!trial)return ""
   const [label,description]=repairStages[trial.stage]
   const review=current && trial.stage==="pending"
@@ -226,6 +239,8 @@ function repairDetails(trial, current){
     <div><dt>Target</dt><dd>${n4?"Private N4 path":"Private N6 host"}</dd></div>
     <div><dt>Action</dt><dd>${n4?"Restore PFCP addresses":"Enable ICMP replies"}</dd></div></dl>
     ${n4?"<p>Both functions must report a new association. The controller then checks peer counts, registration, the PDU session, N3 traffic and UE echo replies.</p>":""}
+    ${trial.validate && ["pending","verifying"].includes(trial.stage)?"<p>After commit, the guest will request, probe and release one additional PDU session.</p>":""}
+    ${check?`<h4>New PDU session · ${check.state}</h4><p>${check.detail}</p>${eventList(check.timeline)}`:""}
     ${review?`<p>The guest will undo the repair after 35 seconds unless two fresh health checks pass and the controller commits it.</p>
        <p>Review in a local terminal before ${time(trial.changed+55)}. The command prints the approval and rejection options if the checks pass.</p>
        <code>python3 -m core_agent.repair --scope ${trial.scope}</code>`:""}
@@ -252,13 +267,21 @@ function investigation(e){
   if(!e) return ["History",empty("This incident is no longer in recent history.")]
   const score=e.resolved?2:data.active[e.id]
   const blocked=!e.resolved && data.unknown.includes(e.id)
+  const group=e.investigation
   const method={local_model:"Local AI",authentication_evidence:"Authentication evidence",session_evidence:"Session evidence",runbook:"Runbook",runbook_fallback:"Runbook fallback"}[e.prioritized_by]
   return [e.title,`
     <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${time(e.opened)}</div>
     <p>${e.meaning}</p>
-    ${repairDetails(e.repair,false)}
+    ${repairDetails(e.repair,false,e.session_check)}
+    ${group?`<section class="finding">
+      <h4>${group.related.length?"Possible shared cause":"Separate investigation"} <span class="tag">${diagnosisLevel(group)}</span></h4>
+      <p>${[group.lead,...group.related].map(titleOf).join(" · ")}</p>
+      <p>${group.reason}</p>
+      ${group.timeline.length?`<h4>Supporting events</h4>${eventList(group.timeline)}`:""}
+      ${button("guide","First check · "+nf(group.lead).toUpperCase(),group.lead,"text-link")}
+    </section>`:""}
     ${e.follow_up?`<p>Additional log evidence arrived at ${time(e.updated)}. The initial finding was ${e.diagnosis?.title || "unavailable"}.</p>`:""}
-    ${diagnosis(e.follow_up || e.diagnosis)}
+    ${group && !group.related.length?"":diagnosis(e.follow_up || e.diagnosis)}
     <h4>Evidence at detection</h4>${evidence(e.evidence)}
     <h4>First check · ${method}</h4>${hint(e.first_check)}
     ${progress(score)}
@@ -286,7 +309,7 @@ function detail(type,id) {
       ${related.length?`<h4>Recent incidents</h4>${alerts(related.slice(0,3))}`:""}
       <div class="dialog-buttons">${button("guide","N4 runbook","association")}</div>`]
   }
-  if(type==="repair")return ["Controlled repair",repairDetails(data.repair,true) || empty("No current trial information")]
+  if(type==="repair")return ["Controlled repair",repairDetails(data.repair,true,data.session_check) || empty("No current trial information")]
   if(type==="timeline")return [live()?"Lab event timeline":"Simulated event timeline",`
     <p>${live()?"Latest occurrence of each event during this guest boot. Times show when the guest classified the log messages.":"These events belong to the simulated scenario."}</p>
     ${eventList(data.timeline)}`]
@@ -342,7 +365,12 @@ function detail(type,id) {
     <h4>Data source</h4>${sourceChoices()}
     <p>Live monitoring uses the Prometheus endpoint configured on the dashboard server. The agent has read-only access.</p>`]
   if(type==="simulate")return ["Simulate a fault",`
-    <p>Start a new demo with one active incident. The live lab is unaffected.</p>
+    <p>Choose an isolated replay. The live lab is unaffected.</p>
+    <h4>Concurrent faults</h4>
+    <div class="choices">${Object.entries(config.multiple).map(([key,name])=>`
+      <button data-action="scenario" data-id="${key}"><span class="tag">2 faults</span>
+      <span>${name}</span>${icon("chevron")}</button>`).join("")}</div>
+    <h4>Single fault</h4>
     <div class="choices">${config.faults.map(key=>`
       <button data-action="scenario" data-id="${key}"><span class="tag">${nf(key).toUpperCase()}</span>
       <span>${titleOf(key)}</span>${icon("chevron")}</button>`).join("")}</div>`]
@@ -425,7 +453,7 @@ function render(){
   const trial=cloud() && data.repair
   el("repair").hidden=!trial
   el("repair").innerHTML=trial?`<button data-action="repair">
-    ${icon("settings",18)}<b>${trial.scope.toUpperCase()} repair</b><span>${repairStages[trial.stage][0]}</span>
+    ${icon("settings",18)}<b>${trial.scope.toUpperCase()} repair</b><span>${repairStages[trial.stage][0]}${data.session_check?" · New PDU session "+data.session_check.state:""}</span>
     <strong>${trial.stage==="pending"?"Review plan":"View details"}</strong>${icon("right",16)}</button>`:""
   el("timeline").innerHTML=`${icon("clock",17)}<b>${live()?"Event timeline":"Simulated timeline"}</b>
     <span class="tag">${events.length}</span>

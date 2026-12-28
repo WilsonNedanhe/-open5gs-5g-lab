@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .labcheck import REQUIRED
 from .monitor import Monitor
+from .session_check import session_check
 from .telemetry import TelemetryError, poll
 
 
@@ -159,6 +160,40 @@ def verify(url, ticket, scope, started):
     raise Refused("Two fresh checks did not arrive in time")
 
 
+def verify_session(url, ticket):
+    """The association is already committed. A later test failure cannot undo it."""
+    deadline = time.monotonic() + 130
+    second_seen = False
+    while time.monotonic() < deadline:
+        snapshot = current(url, ticket, "n4")
+        check = session_check(snapshot)
+        if not check:
+            raise Refused("N4 committed but the session check is unavailable")
+        if check["state"] == "failed":
+            audit(ticket, "session_failed")
+            raise Refused("N4 committed. " + check["detail"])
+        requested = snapshot.log_times.get("test_start", 0)
+        if (not second_seen and requested > snapshot.trial.changed
+                and snapshot.values.get("smf") == 1 and snapshot.values.get("sessions") == 2
+                and snapshot.stamps["sessions"] > requested):
+            second_seen = True
+            audit(ticket, "second_session_seen", observed=snapshot.stamps["sessions"])
+        if check["state"] == "passed":
+            finished = snapshot.log_times["test_complete"]
+            if (snapshot.trial.probe_started > finished
+                    and all(snapshot.stamps.get(k, 0) > finished for k in REQUIRED)
+                    and snapshot.values["sessions"] == snapshot.values["registered"] == 1
+                    and associated(snapshot) and Monitor(cloud_lab=True).observe(snapshot)["status"] == "clear"):
+                if not second_seen:
+                    audit(ticket, "session_unconfirmed")
+                    raise Refused("N4 committed. The SMF scrape missed the second session")
+                audit(ticket, "session_verified", completed=finished, probe=snapshot.trial.probe_started)
+                return
+        time.sleep(1)
+    audit(ticket, "session_unconfirmed")
+    raise Refused("N4 committed but the new session and cleanup could not be verified")
+
+
 def execute(url, ticket, reject=False, scope="n6"):
     snapshot = current(url, ticket, scope)
     if snapshot.trial.stage != "pending":
@@ -171,7 +206,7 @@ def execute(url, ticket, reject=False, scope="n6"):
     if not eligible(snapshot, time.time(), scope):
         raise Refused("Preflight failed or approval window closed")
     if scope == "n4":
-        audit(ticket, "approved", scope=scope, before={"pfcp_addresses": "isolated"},
+        audit(ticket, "approved", scope=scope, validate=snapshot.trial.validate, before={"pfcp_addresses": "isolated"},
               after={"pfcp_addresses": "restored"}, peer_loss={k: snapshot.stamps[k] for k in PEERS})
     else:
         audit(ticket, "approved", scope=scope, before={"icmp_echo_ignore_all": 1},
@@ -187,6 +222,8 @@ def execute(url, ticket, reject=False, scope="n6"):
     audit(ticket, "commit_requested")
     send(ticket, "commit", scope)
     await_stage(url, ticket, scope, "committed")
+    if snapshot.trial.validate:
+        verify_session(url, ticket)
 
 
 def main():
@@ -213,6 +250,8 @@ def main():
                 action = ("Restore the two private N4 addresses and wait for SMF and UPF to reassociate."
                           if args.scope == "n4" else "Enable ICMP replies inside the guest's private N6 host.")
                 print(f"Plan only. {action} Two fresh health checks must pass or the guest reverts within 35 seconds.")
+                if snap.trial.validate:
+                    print("After commit the guest will request, probe and release one additional PDU session.")
                 for decision in ("approve", "reject"):
                     print(f"python3 -m core_agent.repair --scope {args.scope} --port {args.port} "
                           f"--{decision} {snap.trial.id}")

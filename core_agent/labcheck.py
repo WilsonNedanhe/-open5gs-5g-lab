@@ -32,6 +32,9 @@ def wait_ready(url, timeout):
             if report["status"] != "clear":
                 previous = None
                 reason = "Pending checks: " + ", ".join([*report["active"], *report["unknown"]])
+            elif report["session_check"] and report["session_check"]["state"] != "passed":
+                previous = None
+                reason = "New PDU session check · " + report["session_check"]["state"]
             elif any(snapshot.stamps[key] <= start for key in REQUIRED):
                 previous = None
                 reason = "Waiting for new lab measurements"

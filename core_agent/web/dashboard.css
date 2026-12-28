@@ -113,6 +113,11 @@ h2 svg{color:#646c84}
 h3{font-size:16px;font-weight:620;letter-spacing:-.35px;line-height:1.4}
 p,li{color:#606a83;font-size:14px;line-height:1.65;letter-spacing:-.08px}
 #analysis .text-link{margin-top:20px}
+.cause{padding:12px 0;font-size:14px}
+.cause+.cause{border-top:1px solid var(--line)}
+.cause .tag{margin-left:4px}
+.cause p{margin-top:6px}
+#analysis .cause .text-link,.finding .text-link{margin-top:10px}
 footer{margin:20px 0 26px;font-size:12px;color:#727d94;gap:12px}
 .filters{gap:20px;margin-bottom:18px}
 .tabs{background:#e9ebf4;border-radius:10px;padding:4px;gap:4px}

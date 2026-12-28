@@ -26,5 +26,6 @@ RUN --mount=type=bind,from=core,source=/guest,target=/core \
 
 FROM base
 COPY --from=guest /guest.cpio /kernel /
+COPY --from=ran /usr/local/bin/nr-cli /nr-cli
 USER 65534:65534
 ENTRYPOINT ["sh", "/lab/start.sh"]

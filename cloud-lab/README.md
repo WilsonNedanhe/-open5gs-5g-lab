@@ -98,6 +98,8 @@ This short drill restores replies automatically. To test operator approval,
 verification and rollback, use the [controlled repair exercises](REPAIR.md).
 Choose N4 to isolate session control while the existing UE can keep passing
 traffic, or N6 to suppress echo replies on the private data host.
+The [N4 validation variant](REPAIR.md#verify-a-new-session-after-n4-repair)
+also requests, probes and releases a second PDU session after commit.
 
 Start with a working lab and leave CoreScope open in live mode. This command
 **recreates the lab guest**. Expect a short metrics interruption during boot.

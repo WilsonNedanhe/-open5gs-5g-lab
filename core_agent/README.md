@@ -24,6 +24,9 @@ agent, including its [Inter font and license](web/inter-LICENSE.txt).
 - **Simulate fault** selects a new replay. Use **Simulate recovery** to advance
   virtual time to a passing observation, then **Confirm next sample** to verify
   recovery. Each replay uses a separate monitor and deterministic runbook checks.
+- **Concurrent faults** includes paired registration and authentication
+  failures, N4 loss followed by a PDU rejection, and simultaneous N4 and
+  N6 faults with independent explanations. These are synthetic replays.
 - **Incidents** shows the opening evidence, recommended check, confirmation
   progress and values at recovery. **Runbooks** lists diagnostic steps and links
   to the Open5GS references.
@@ -172,6 +175,32 @@ fault. In particular, seeing the N6 host resume replies cannot substitute
 for two successful UE probes. The matching windows are lab policy for one
 simulated UE. Aggregate time correlation cannot identify a subscriber in a
 multi-UE deployment.
+
+### Concurrent investigations
+
+If two or more checks currently fail, the dashboard and CLI show
+`investigations`. Each failed check belongs to one group. The lead identifies
+the first runbook to consult. Related incidents keep their own evidence
+and two-observation recovery criteria. A missing check or a fault that has
+already started to recover cannot provide new support for a group.
+
+| First check | Related symptom | Evidence for a possible connection |
+| --- | --- | --- |
+| Authentication | Low registration | A UE rejection within five minutes, an AMF reject increase and no subsequent registration success |
+| N4 association | No active session | A peer reporting zero, a PFCP loss followed by a UE session rejection within 60 seconds, and no intervening success |
+
+The rules only use events at or before the corresponding metric samples.
+These associations are hypotheses. They cannot prove a common cause from
+aggregate telemetry. A simultaneous failure outside these rules stays
+separate. The last grouping is retained in each incident's history. Multiple
+failures remain ineligible for a controlled repair.
+
+In the optional N4 validation exercise, `session_check` reports the guest's
+new-session test separately from the original N4 incident. The controller
+also requires a separate SMF observation of two sessions followed by one
+session and a full healthy sample after cleanup. A controller can leave
+this result unconfirmed if it missed the temporary second session. The
+audit on the controller host records the result of these additional checks.
 
 With `--cloud-lab --json`, look for `timeline` at the top level and
 `diagnosis` on opening events. The latter includes the fault measurement

@@ -19,6 +19,7 @@ class Trial:
     changed: int
     probe_started: int
     scope: str = "n6"
+    validate: bool = False
 
     @property
     def incident(self):
@@ -107,11 +108,13 @@ def parse(payload: dict, now: float) -> Snapshot:
     samples, times = {}, {}
     stage = None
     scope = None
+    validate = None
     for row in payload["data"]["result"]:
         label = row["metric"]["signal"]
         if label == "repair_stage_seconds":
             stage = row["metric"].get("stage")
             scope = row["metric"].get("scope", "n6")
+            validate = row["metric"].get("validate", "0")
         if label == "event":
             event = row["metric"].get("event")
             if event in EVENTS:
@@ -141,14 +144,15 @@ def parse(payload: dict, now: float) -> Snapshot:
     trial = None
     if not 0 <= now - published <= 30:
         times.clear()
-    elif stage in STAGES and scope in ("n4", "n6"):
+    elif (stage in STAGES and scope in ("n4", "n6")
+          and (validate == "0" or scope == "n4" and validate == "1")):
         ticket = samples.get("repair_id", 0.0)
         changed = samples["repair_stage_seconds"]
         started = samples.get("ue_n6_started_seconds", 0.0)
         if (ticket.is_integer() and 0 < ticket < 2**48
                 and started.is_integer() and 0 < started <= stamps.get("n6_success", 0)
                 and changed.is_integer() and 0 < changed <= published):
-            trial = Trial(int(ticket), stage, int(changed), int(started), scope)
+            trial = Trial(int(ticket), stage, int(changed), int(started), scope, validate == "1")
     return Snapshot(values, stamps, {k: t for k, t in times.items() if t <= published}, trial)
 
 

@@ -40,6 +40,46 @@ zero after missed heartbeats. An existing PDU session may continue forwarding
 packets. The planner requires a successful UE probe that began after both
 peer losses. If the UE also loses connectivity, investigate the wider fault.
 
+### Verify a new session after N4 repair
+
+Choose this variant instead of the standard N4 drill to test session
+establishment. Build once to include the pinned simulator client. The
+ordinary lab and both standard drills keep the UE command interface disabled.
+
+```bash
+docker compose -f cloud-lab/compose.yaml build core
+LAB_N4_DRILL=validate LAB_N6_DRILL=0 docker compose -f cloud-lab/compose.yaml up -d --no-deps --force-recreate core
+python3 -m core_agent.repair --scope n4 --wait 180
+```
+
+The plan includes one additional session request after a successful commit.
+Review and approve the printed trial as described below. The guest uses
+[UERANSIM's CLI](https://github.com/aligungr/UERANSIM/blob/v3.2.7/src/lib/app/cli_cmd.cpp)
+inside the UE network namespace. Only the test UE has the command interface
+enabled. Its node name stays in the guest.
+
+1. Confirm the original tunnel still reaches the private N6 host. Request
+   an additional IPv4 session for DNN `internet` and SST 1.
+2. Require a UPF session count of two, UE acceptance of PSI 2, an IPv4
+   address on `uesimtun1` and two echo replies through that tunnel. Allow
+   up to 42 one-second polls for setup. The UE may retry after its T3580
+   timer expires. A retry alone cannot pass the test.
+3. Leave a 12-second observation window for the SMF scrape. Release just
+   PSI 2 and wait up to 36 one-second polls for the temporary tunnel to
+   disappear. Verify that `uesimtun0`
+   still gets a reply.
+4. Check **N4 repair → View details** for the guest timeline. Independently,
+   the local controller must observe the SMF count rise to two and fresh
+   health measurements with one session after cleanup. Look for
+   `second_session_seen` and `session_verified` in its audit.
+
+The controller waits up to 130 seconds for the additional checks after commit.
+The guest attempts to release a late second session even if setup timed out.
+The new-session test starts only after commit. Its failure leaves N4
+committed, returns a nonzero controller exit code and requires investigation.
+If session cleanup fails, return to normal mode to recreate the disposable
+guest. A fresh session alone cannot verify reachability to an external service.
+
 ### N6 echo
 
 ```bash
@@ -96,7 +136,6 @@ For a custom Prometheus port, export `LAB_PROM_PORT` as described in the
   then recover independently. The recorded repair outcome stays unchanged.
 - The dashboard waits until the temporary change ends and independently
   requires two fresh observations of the affected signal before closing
-  the incident. Recovery covers the existing session and the monitored
-  association. Testing new session establishment is a separate step.
+  the incident. The optional new-session test has its own result.
 - The audit is a local file excluded from Git. Guest state and dashboard
   history are volatile. These actions are specific to the disposable lab.

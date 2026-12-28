@@ -77,6 +77,17 @@ class History:
         incident = self.opened.get(snapshot.trial.incident) if snapshot.trial else None
         if trial and incident and incident.get("repair", {}).get("id") == trial["id"]:
             self.opened[snapshot.trial.incident] = {**incident, "repair": trial}
+        if report["session_check"]:
+            if incident and incident.get("repair", {}).get("id") == trial["id"]:
+                self.opened["association"] = {**self.opened["association"], "session_check": report["session_check"]}
+            else:
+                for index, item in enumerate(self.resolved):
+                    if item.get("repair", {}).get("id") == trial["id"]:
+                        self.resolved[index] = {**item, "session_check": report["session_check"]}
+                        break
+        for group in report["investigations"]:
+            for name in [group["lead"], *group["related"]]:
+                self.opened[name] = {**self.opened[name], "investigation": group}
         self.series.append({
             "time": stamp, "metrics": snapshot.values, "count": len(self.opened),
         })
@@ -86,6 +97,8 @@ class History:
             "incidents": incidents + list(self.resolved),
             "timeline": report["timeline"],
             "repair": trial,
+            "session_check": report["session_check"],
+            "investigations": report["investigations"],
             "active": report["active"], "unknown": report["unknown"],
             "waiting": report["waiting"], "status": report["status"],
         }
@@ -100,8 +113,18 @@ FAULTS = {
     "pcf": {"pcf": 0},
 }
 
+MULTIPLE = {
+    "access": "Authentication rejects and low registration",
+    "n4_session": "N4 loss followed by a session rejection",
+    "n4_echo": "Separate N4 and N6 faults",
+}
+
 # Event times relative to a simulated observation, independent of live logs.
 DEMO_LOGS = {
+    "access": {"ng_setup": 50, "auth_reject": 15},
+    "n4_session": {"registered": 80, "pfcp_down": 25, "upf_pfcp_down": 24, "pdu_reject": 10},
+    "n4_echo": {"n4_isolated": 48, "pfcp_down": 35, "upf_pfcp_down": 34,
+                "echo_disabled": 18, "probe_lost": 12},
     "registration": {"ng_failed": 12},
     "authentication": {"ng_setup": 40, "auth_reject": 8},
     "session": {"registered": 32, "pdu_reject": 9},
@@ -111,7 +134,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
-    history = History(Monitor(expect_data=True))
+    paired = fault in ("n4_session", "n4_echo")
+    history = History(Monitor(expect_data=True, cloud_lab=paired))
     # Earlier faults provide resolved examples without mutating the live monitor.
     previous = {1: "registration", 5: "session", 11: "traffic", 21: "pcf"}
     ues = [12, 13, 14, 13, 14, 15, 14, 14, 16, 17, 17, 16, 17, 18, 18, 17, 17, 18,
@@ -127,15 +151,27 @@ def replay(fault, now):
                       sessions=sessions[index], reg_requests_5m=12, reg_success_5m=6,
                       reject_samples=60, rejects_5m=0, pdu_requests_5m=7,
                       n3_in_pps=traffic[index] // 2, n3_out_pps=traffic[index] - traffic[index] // 2)
-        if problem:
+        if paired:
+            values.update(smf_peers=1, upf_peers=1, n6_success=1)
+        if problem == "access":
+            values.update(FAULTS["registration"], rejects_5m=6)
+        elif problem == "n4_session":
+            values.update(FAULTS["session"], smf_peers=0, upf_peers=0)
+            del values["n6_success"]
+        elif problem == "n4_echo":
+            values.update(smf_peers=0, upf_peers=0, n6_success=0)
+        elif problem:
             values.update(FAULTS[problem])
         if problem == "upf":
             del values["n3_in_pps"], values["n3_out_pps"]
         times = {key: stamp - age for key, age in DEMO_LOGS.get(problem, {}).items()}
         return history.observe(Snapshot(values, dict.fromkeys(values, stamp), times), stamp)
 
+    # Paired events describe one ordered sequence. Inject it once so a replay
+    # cannot manufacture additional losses or rejections after detection.
+    onset = 35 if fault in MULTIPLE else 32
     for i in range(len(ues)):
-        current = frame(i, now - (35 - i) * 60, fault if i >= 32 else previous.get(i))
+        current = frame(i, now - (35 - i) * 60, fault if i >= onset else previous.get(i))
     return [current, frame(-1, now + 320), frame(-1, now + 330)]
 
 
@@ -184,10 +220,11 @@ class Handler(BaseHTTPRequestHandler):
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),
                 "faults": list(FAULTS),
+                "multiple": MULTIPLE,
             }
         elif target.path == "/api/demo":
             fault = parse_qs(target.query).get("fault", ["authentication"])[0]
-            if fault not in FAULTS:
+            if fault not in FAULTS and fault not in MULTIPLE:
                 return self.respond(400, "text/plain", b"Unknown demo scenario")
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":

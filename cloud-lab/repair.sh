@@ -29,8 +29,8 @@ tick() {
 record() {
     stage=$1
     changed=$(date +%s)
-    printf 'corescope_repair_id %s\ncorescope_repair_stage_seconds{stage="%s",scope="%s"} %s\n' \
-        "$trial" "$stage" "$scope" "$changed" > /run/repair.next
+    printf 'corescope_repair_id %s\ncorescope_repair_stage_seconds{stage="%s",scope="%s",validate="%s"} %s\n' \
+        "$trial" "$stage" "$scope" "$VALIDATE_PDU" "$changed" > /run/repair.next
     mv /run/repair.next /run/repair.prom
     echo "LAB: $scope trial $trial $stage"
 }
@@ -123,6 +123,9 @@ while true; do
                 record rolled_back
             elif [ "$command" = "commit $trial" ] && [ "$passes" -ge 2 ] && can_commit; then
                 record committed
+                if [ "$scope" = n4 ] && [ "$VALIDATE_PDU" = 1 ]; then
+                    sh /session-check.sh || echo "LAB: new PDU check failed"
+                fi
                 break
             fi
             ;;

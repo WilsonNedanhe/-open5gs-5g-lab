@@ -122,7 +122,11 @@ cd /ran
 /sbin/ip netns exec gnb /ran/ld-linux-x86-64.so.2 --library-path /ran /ran/nr-gnb -c /gnb.yaml -l &
 sleep 5
 echo "LAB: starting simulated UE"
-/sbin/ip netns exec ue /ran/ld-linux-x86-64.so.2 --library-path /ran /ran/nr-ue -c /ue.yaml -l -r &
+# Only the opt-in validation guest needs the simulator's local command
+# interface. It remains inside the UE network namespace.
+set -- -r
+if [ "$VALIDATE_PDU" != 1 ]; then set -- -l "$@"; fi
+/sbin/ip netns exec ue /ran/ld-linux-x86-64.so.2 --library-path /ran /ran/nr-ue -c /ue.yaml "$@" &
 
 # Before the first tunnel exists no probe can run. Leave the observation
 # unknown until the UE has an IPv4 address. Later tunnel losses are failures.

@@ -2,9 +2,11 @@
 
 from dataclasses import asdict, dataclass, field
 
+from .correlation import correlate
 from .diagnosis import diagnose, timeline
 from .model import prioritize
 from .runbooks import FUNCTIONS, GUIDES
+from .session_check import session_check
 from .telemetry import Snapshot
 
 
@@ -129,13 +131,15 @@ class Monitor:
         }
 
     def observe(self, snapshot: Snapshot) -> dict:
-        events, unknown, waiting = [], [], []
+        events, unknown, waiting, faults = [], [], [], []
         for name, status, keys in self._checks(snapshot.values):
             incident = self.active.get(name)
             if status in ("unknown", "blocked"):
                 unknown.append(name)
             if status == "waiting":
                 waiting.append(name)
+            if status == "fault":
+                faults.append(name)
             if status == "fault" and incident is None:
                 evidence = {k: snapshot.values[k] for k in keys}
                 if name == "registration":
@@ -194,5 +198,7 @@ class Monitor:
             "metrics": snapshot.values,
             "timeline": timeline(snapshot.log_times),
             "repair": asdict(snapshot.trial) if snapshot.trial else None,
+            "session_check": session_check(snapshot),
+            "investigations": correlate(snapshot, faults),
             "events": events,
         }
