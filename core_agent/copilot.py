@@ -1,0 +1,307 @@
+"""Answer questions from one published observation, its incidents and local guides."""
+
+import re
+
+from .model import classify
+from .runbooks import FUNCTIONS, GUIDES, METRICS, QUICKSTART, TROUBLE
+
+
+TOPICS = ("core", *GUIDES)
+NAMES = {
+    "core": "5G core", "registration": "UE registration", "authentication": "Authentication",
+    "association": "N4 association", "reachability": "UE to N6 echo", "session": "PDU sessions",
+    "traffic": "N3 traffic", **{nf: nf.upper() for nf in FUNCTIONS},
+}
+DEFINITIONS = {
+    "core": "The 5G core handles UE registration, authentication, session control and packet forwarding.",
+    "amf": "The Access and Mobility Management Function handles UE registration, mobility and NAS signaling.",
+    "smf": "The Session Management Function manages PDU sessions and programs the UPF over N4.",
+    "upf": "The User Plane Function forwards UE traffic between the radio network on N3 and a data network on N6.",
+    "pcf": "The Policy Control Function supplies policy decisions for access and session management.",
+    "registration": "The UE registers through the gNB and AMF. The N2 interface carries NGAP signaling between them.",
+    "authentication": "During registration, the core verifies the subscriber through the AMF, AUSF and UDM.",
+    "session": "A PDU session connects a UE to a data network. A registered UE can have no active session.",
+    "association": "PFCP is the Packet Forwarding Control Protocol. The SMF uses it over N4 to manage forwarding rules on the UPF.",
+    "traffic": "N3 carries user packets in GTP-U tunnels between the gNB and UPF. Ingress and egress are measured at the UPF.",
+    "reachability": "N6 connects the UPF to a data network. This lab tests ICMP through the UE tunnel to a private host.",
+}
+REFERENCES = {METRICS: "Prometheus metrics", TROUBLE: "Troubleshooting", QUICKSTART: "Quickstart",
+              QUICKSTART + "#UEInternet": "UE connectivity"}
+SIGNALS = {
+    "core": ("registered", "sessions", "smf_peers", "upf_peers", "n6_success"),
+    "registration": ("registered", "reg_requests_5m", "reg_success_5m"),
+    "authentication": ("rejects_5m", "reg_success_5m", "registered"),
+    "association": ("smf_peers", "upf_peers", "sessions", "n6_success"),
+    "reachability": ("n6_success", "registered", "sessions", "n3_in_pps", "n3_out_pps"),
+    "traffic": ("n3_in_pps", "n3_out_pps", "sessions"),
+    "session": ("sessions", "registered", "pdu_requests_5m"),
+    "amf": ("amf", "registered", "rejects_5m"), "smf": ("smf", "sessions", "smf_peers"),
+    "upf": ("upf", "upf_peers", "n3_in_pps", "n3_out_pps"), "pcf": ("pcf",),
+}
+LABELS = {
+    "registered": "Registered UEs", "sessions": "PDU sessions", "n6_success": "UE to N6 echo",
+    "smf_peers": "SMF peers", "upf_peers": "UPF peers", "minimum_ues": "Expected UEs",
+    "rejects_5m": "Auth rejects · 5 min", "reg_requests_5m": "Registration requests · 5 min",
+    "reg_success_5m": "Registrations · 5 min", "pdu_requests_5m": "PDU requests · 5 min",
+    "n3_in_pps": "N3 ingress · pkt/s", "n3_out_pps": "N3 egress · pkt/s",
+    **{nf: nf.upper() + " scrape" for nf in FUNCTIONS},
+}
+PROMPTS = ["Is the core healthy?", "What happened most recently?", "Any N3 early warnings?"]
+
+
+def _topic(text):
+    if "smf" in text and "upf" in text and not re.search(r"\b(n6|n3|pdu)\b", text):
+        return "association"
+    for topic, words in (
+        ("reachability", r"n6|echo(?:es)?|ping|reachability|icmp|data path|internet"),
+        ("association", r"n4|pfcp|packet forwarding control(?: protocol)?|association|heartbeat"),
+        ("traffic", r"n3|gtp[- ]?u|throughput|packets?|traffic"),
+        ("session", r"pdu|sessions?|dnn"),
+        ("authentication", r"auth(?:entication)?|rejects?|credentials"),
+        ("registration", r"n2|ngap|gnb|register(?:ed|ing)?|registrations?|ues?|devices?|subscribers?"),
+        *((nf, nf) for nf in FUNCTIONS),
+        ("core", r"core|network|overall|lab|system|5gc"),
+    ):
+        if re.search(r"\b(" + words + r")\b", text):
+            return topic
+
+
+def _intent(text):
+    for intent, words in (
+        ("linked", r"linked|correlat\w*|related|shared cause|connected faults"),
+        ("trend", r"warn\w*|forecast\w*|trend\w*|predict\w*|declin\w*"),
+        ("repair", r"repairs?|commits?|rollbacks?|rolled back|approvals?"),
+        ("history", r"how often|how many times|recurr\w*|history|median|previous incidents|recent incidents|past faults|how many (?:\w+ )?(?:failures|outages|incidents)"),
+        ("verify", r"recover\w*|verif\w*|resolv\w*|how long|back up|restored|confirmation\w*"),
+        ("next", r"troubleshoot\w*|what .*check|next step\w*|what .*do next|what next|fix|runbook"),
+        ("diagnose", r"why|cause\w*|explain (?:the |this |that )?(?:failure|incident|fault)|what happened|evidence|last (?:incident|failure|outage)|fail(?:ed)?|went wrong"),
+        ("status", r"healthy|health|status|right now|currently|how many|active|online|working|up|down|happening|alerts?|alarms?|throughput|talking|flowing|passing|connected"),
+        ("guide", r"what (?:is|are) (?:an? |the )?(?:n[2346]|pfcp|gtp[- ]?u|pdu|amf|smf|upf|pcf|gnb|5g core)|what does .* (?:mean|do)|define|purpose|how does .*work"),
+    ):
+        if re.search(r"\b(" + words + r")\b", text):
+            return intent
+
+
+def route(question, focus, port):
+    """Limit model influence to choosing an existing answer and topic."""
+    text = question.lower().strip(" ?!.")
+    if re.search(r"\b(imsi|supi|msisdn|password|secret|token|opc|private key)\b|\d{8,}", text):
+        return "private", "core", "rules"
+    action = r"\b(restart|reboot|delete|execute|apply|approve|reject|disable|enable|reconfigure|run|stop|start)\b"
+    if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
+        return "action", "core", "rules"
+    if (re.search(r"\b(n6|echo|ping)\b", text) and re.search(r"\b(n[34]|pfcp|pdu|registered)\b", text)
+            and not re.search(r"\b(last|incident|recovered|recovery|internet)\b", text)):
+        return "path", "reachability", "rules"
+    topic, intent = _topic(text), _intent(text)
+    previous = focus.get("topic")
+    follow = re.search(r"\b(it|that|this|those|they|its|them|same|then)\b", text)
+    if re.search(r"\b(latest|most recent\w*|overall|newest)\b", text):
+        previous = None
+    if not topic and previous and (follow or intent in ("verify", "next") or text in ("why", "how long")):
+        topic = previous
+    method = "rules"
+    model_topic = model_intent = None
+    if port:
+        try:
+            model_intent, model_topic = classify(question, previous if follow else None, TOPICS, port)
+            method = "local_model"
+        except ValueError:
+            method = "fallback"
+    if model_intent == "other" and not topic and intent == "diagnose" and not re.search(
+            r"\b(incident|happened|failure|fault|cause|outage|alarm)\b", text):
+        return "other", "core", method
+    if intent is None and topic and model_intent in (None, "other"):
+        intent = "status"
+    if not topic and not intent and model_intent == "other":
+        return "other", "core", method
+    if not topic and intent in ("history", "status", "linked", "trend", "diagnose", "verify", "next"):
+        topic = "core"
+    return intent or model_intent or "other", topic or model_topic or "core", method
+
+
+def number(key, value):
+    if value is None:
+        return "Unavailable"
+    if key in FUNCTIONS or key == "n6_success":
+        return "Passing" if value else "Failed"
+    return f"{value:.3g}" if abs(value) < 1 else f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
+def answer(data, question, *, source, now, focus=None, port=None):
+    """Use one immutable dashboard frame. No fresh poll or model-written facts."""
+    focus = focus or {}
+    intent, topic, method = route(question, focus, port)
+    live = source == "live"
+    stale = live and not 0 <= now - data["time"] <= 30
+    values = data["series"][-1]["metrics"]
+    stamps = data.get("sample_times", {})
+    fresh = {k: v for k, v in values.items()
+             if not live or (not stale and 0 <= now - stamps.get(k, 0) <= 30)}
+    items = [item for item in data["incidents"] if topic == "core" or item["id"] == topic]
+    pinned = (intent in ("diagnose", "verify", "next") and focus.get("opened")
+              and focus.get("topic") == topic and not re.search(r"\b(last|latest|recent|newest)\b", question.lower()))
+    if pinned:
+        items = [item for item in items if item["opened"] == focus["opened"]]
+    item = items[0] if items else None
+    facts = []
+
+    def fact(label, value, at=None):
+        facts.append({"label": label, "value": str(value), "time": at})
+
+    def reply(title, *lines, case=None, prompts=None, refs=None):
+        key = case["id"] if case else topic
+        context = {"topic": key}
+        if case:
+            context["opened"] = case["opened"]
+        if refs is None:
+            refs = GUIDES[key].sources if key in GUIDES else (METRICS, TROUBLE)
+        return {"source": source, "time": data["time"], "intent": intent, "method": method,
+                "title": title, "lines": [line for line in lines if line], "facts": facts,
+                "focus": context, "stale": stale,
+                "references": [{"label": REFERENCES[url], "url": url} for url in refs if url in REFERENCES],
+                "suggestions": PROMPTS if prompts is None else prompts}
+
+    if intent == "private":
+        return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
+    if intent == "action":
+        return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "other":
+        return reply("I need a 5G core question", "Ask about UE registration, PDU sessions, N3 traffic, N4 association or the N6 echo test.", refs=())
+    if "internet" in question.lower() and intent != "guide":
+        if "n6_success" in fresh:
+            fact("Private N6 echo", number("n6_success", fresh["n6_success"]), stamps["n6_success"])
+        return reply("Internet access is unverified",
+                     "The UE echo test only covers the lab’s private N6 host. It cannot establish public Internet reachability.")
+    if intent == "path":
+        for key in ("registered", "sessions", "smf_peers", "upf_peers", "n3_in_pps", "n3_out_pps", "n6_success"):
+            fact(LABELS[key], number(key, fresh.get(key)), stamps.get(key) if key in fresh else None)
+        return reply("Session control and packet delivery",
+                     "Registration lets a UE request a PDU session. N4 carries PFCP control messages between the SMF and UPF.",
+                     "N3 carries user traffic to the UPF. Reaching the private N6 host also requires forwarding, a return route and a host that answers ICMP.",
+                     "A session can stay active while its echo test fails. An existing tunnel may also keep working after N4 peer loss.",
+                     prompts=["Why did the last N6 echo fail?", "Is N4 healthy?"])
+    if intent == "guide":
+        return reply(NAMES[topic], DEFINITIONS[topic],
+                     GUIDES[topic].recovery if topic in GUIDES else "CoreScope observes the configured lab through Prometheus.",
+                     refs=(QUICKSTART, METRICS, TROUBLE))
+    if intent == "history":
+        counts = data["memory"]["by_fault"]
+        for name, stats in counts.items():
+            if topic == "core" or topic == name:
+                fact(NAMES[name], f"{stats['count']} recovered · median {stats['median_seconds']:g} s")
+        resolved = [e for e in items if e.get("resolved")]
+        return reply(f"{NAMES[topic]} history",
+                     f"{len(resolved)} recovered and {len(items)-len(resolved)} open in this source.",
+                     "Durations include monitoring gaps. History retains the latest 64 recoveries.",
+                     case=item, prompts=["What caused it?", "How long did recovery take?"] if item else PROMPTS)
+    if intent == "repair":
+        audits = data["memory"].get("repairs")
+        if not audits:
+            return reply("No repair records available", "Only the local cloud lab audit can establish prior repair outcomes.")
+        for scope, counts in audits.items():
+            if topic not in ("core", {"n4": "association", "n6": "reachability"}[scope]):
+                continue
+            fact(scope.upper() + " approvals", f"{counts['approved']} approved · {counts['committed']} committed")
+            fact(scope.upper() + " outcomes", f"{counts['rolled_back']} rolled back · {counts['unconfirmed']} unconfirmed")
+            if scope == "n4":
+                fact("New session tests", f"{counts['passed']} passed · {counts['failed']} failed · {counts['incomplete']} incomplete")
+        return reply("Repair history", "These totals include development drills. A commit alone cannot verify a new PDU session."
+                     if facts else "No matching approved repairs are recorded.")
+    if intent == "linked":
+        if stale or not fresh or len(fresh) != len(values):
+            return reply("Current correlation unavailable", "Wait for fresh telemetry.")
+        for group in data["investigations"]:
+            fact(" + ".join(NAMES[k] for k in (group["lead"], *group["related"])), group["reason"])
+        return reply("Concurrent faults", "Each fault requires its own recovery checks." if facts else
+                     "No concurrent failures are grouped in this observation.")
+    if intent == "trend":
+        topic = "traffic"
+        if not {"n3_in_pps", "n3_out_pps"} <= fresh.keys():
+            return reply("N3 rates unavailable", "Both directions need fresh measurements before assessing a decline.")
+        warning = data.get("forecast")
+        if not warning:
+            return reply("No active N3 early warning", "The monitor needs 12 healthy, distinct readings and steady demand. Sudden losses may arrive without warning.")
+        fact("Baseline", f"{warning['baseline']:g} pkt/s")
+        fact("Latest rate", f"{warning['current']:g} pkt/s", warning["observed"])
+        return reply(f"N3 {warning['direction']} down {warning['drop']}%",
+                     f"If the slope holds, the rate could reach zero in about {warning['seconds']} seconds. Check offered traffic before treating this as a fault.")
+    if intent == "status":
+        for key in SIGNALS[topic]:
+            if key in fresh:
+                fact(LABELS[key], number(key, fresh[key]), stamps.get(key))
+        if not fresh or stale:
+            return reply("Current health unknown", "The latest telemetry is missing or stale. Recovery cannot be verified from it.")
+        if topic == "core":
+            active = ", ".join(NAMES[k] for k in data["active"])
+            unknown = ", ".join(NAMES[k] for k in data["unknown"])
+            partial = unknown or len(fresh) != len(values)
+            return reply("Open incidents" if active else "Partial visibility" if partial else "Enabled checks are clear",
+                         f"Open · {active}." if active else "No open incidents in this observation.",
+                         f"Unavailable · {unknown}." if unknown else "",
+                         "Some measurements have aged out." if len(fresh) != len(values) else "",
+                         "An N3 early warning is active." if data.get("forecast") else "",
+                         case=item if active else None,
+                         prompts=["What caused it?", "What should I check next?"] if active else PROMPTS[1:])
+        key = SIGNALS[topic][0]
+        required = {"association": ("smf_peers", "upf_peers"), "traffic": ("n3_in_pps", "n3_out_pps")}
+        if topic in data["unknown"] or not set(required.get(topic, (key,))) <= fresh.keys():
+            return reply(f"{NAMES[topic]} status unknown", "The required check is unavailable or blocked by another dependency.")
+        if topic in data["active"]:
+            return reply(f"{NAMES[topic]} incident open", f"{data['active'][topic]} of 2 fresh recovery checks passed.",
+                         case=item, prompts=["What caused it?", "What should I check next?"])
+        summary = {
+            "registration": f"The AMF reports {number(key, fresh[key])} registered UE{'s' if fresh[key]!=1 else ''}.",
+            "session": f"The SMF reports {number(key, fresh[key])} active PDU session{'s' if fresh[key]!=1 else ''}.",
+            "authentication": f"Estimated authentication rejects over five minutes · {number(key, fresh[key])}.",
+            "association": "Both sides report an active PFCP peer." if fresh.get("smf_peers") and fresh.get("upf_peers") else "At least one side reports no active PFCP peer.",
+            "traffic": "N3 traffic is moving in both directions." if fresh.get("n3_in_pps") and fresh.get("n3_out_pps") else "At least one N3 direction shows zero packets.",
+            "reachability": "The UE reached the private N6 host." if fresh.get("n6_success") else "The UE received no echo reply.",
+        }
+        return reply(f"{NAMES[topic]} measurements", summary.get(topic, DEFINITIONS[topic]),
+                     "A passing scrape only confirms that Prometheus reached the endpoint." if topic in FUNCTIONS else "")
+
+    if not item:
+        if pinned:
+            return reply("Incident no longer available", "The selected source no longer retains that record.")
+        if topic in GUIDES:
+            guide = GUIDES[topic]
+            return reply(f"No recorded {NAMES[topic]} incident", "I cannot attribute a cause or confirm a recovery without an incident.",
+                         guide.recovery if intent == "verify" else guide.checks[0])
+        return reply("No incident to investigate", "There are no matching records in this source.")
+
+    name = item["id"]
+    guide = GUIDES[name]
+    resolved = item.get("resolved")
+    root = item.get("root_cause")
+    finding = item.get("follow_up") or item.get("diagnosis")
+    fact("Detected", guide.title, item["opened"])
+    if resolved:
+        fact("Verified recovery", f"{resolved-item['opened']} s after detection", resolved)
+    else:
+        fact("Recovery checks", f"{data['active'][name]} of 2", data["time"])
+    if intent == "verify":
+        if resolved:
+            for key, value in item["after"].items():
+                fact(LABELS.get(key, key), number(key, value), item["confirmed_at"][key])
+            return reply(f"{NAMES[name]} recovery verified", "Two independent observations passed. " + guide.recovery,
+                         case=item, prompts=["What caused it?", "How often has this happened?"])
+        return reply("Recovery is still unverified", guide.recovery,
+                     "Fresh telemetry is required." if stale or name in data["unknown"] else "",
+                     case=item, prompts=["What should I check next?"])
+    if intent == "next":
+        return reply(f"Checks for {NAMES[name]}", root["next_check"] if root else item["first_check"],
+                     guide.recovery, "This is a recovered incident." if resolved else "",
+                     case=item, prompts=["How is recovery verified?"])
+    if root:
+        for check in root["checks"]:
+            if root["attempts"]:
+                fact(check["label"], number("", check["value"]), check["time"])
+        leader = root["leading"]
+        reasons = root["candidates"][0]["support"]
+        explanation = " ".join(reasons) if leader else "The available evidence does not establish a single cause."
+        return reply(leader or "Cause unresolved", explanation, ("Runbook check · " if resolved else "Next check · ") + root["next_check"],
+                     case=item, prompts=["Was recovery verified?", "How often has this happened?"])
+    return reply(finding["title"] if finding else "Cause unresolved",
+                 finding["explanation"] if finding else guide.meaning, item["first_check"],
+                 case=item, prompts=["Was recovery verified?"])

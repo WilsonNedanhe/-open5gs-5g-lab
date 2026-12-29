@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .copilot import TOPICS, answer
 from .evidence import reader
 from .history import History
 from .memory import DEFAULT_DIR
@@ -23,6 +24,7 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/dashboard.css": ("dashboard.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
+    "/copilot.js": ("copilot.js", "text/javascript"),
     "/topology.js": ("topology.js", "text/javascript"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
@@ -161,6 +163,36 @@ class Live:
             time.sleep(self.interval)
 
 
+def question_frame(request, current, now):
+    """Resolve a trusted server observation. Never accept metrics from a client."""
+    if not isinstance(request, dict):
+        raise ValueError
+    source = request.get("source")
+    question = request.get("question")
+    allowed = {"source", "question", "focus"}
+    if source == "demo":
+        allowed.update(("scenario", "step", "start"))
+    if (source not in ("live", "demo") or request.keys() - allowed
+            or not isinstance(question, str) or not 1 <= len(question.strip()) <= 360):
+        raise ValueError
+    question.strip().encode("utf-8")
+    focus = request.get("focus", {})
+    if (not isinstance(focus, dict) or focus.keys() - {"topic", "opened"}
+            or (focus and focus.get("topic") not in TOPICS)
+            or ("opened" in focus and (type(focus["opened"]) is not int or focus["topic"] == "core"))):
+        raise ValueError
+    if source == "demo":
+        scenario, step, start = (request.get(k) for k in ("scenario", "step", "start"))
+        if (scenario not in (*FAULTS, *MULTIPLE, "decline", "investigate")
+                or type(step) is not int or type(start) is not int or not 0 < start <= now + 30):
+            raise ValueError
+        frames = replay(scenario, start)
+        if not 0 <= step < len(frames):
+            raise ValueError
+        current = frames[step]
+    return current, question.strip(), focus
+
+
 class Handler(BaseHTTPRequestHandler):
     def respond(self, status, mime, body):
         self.send_response(status)
@@ -171,6 +203,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        if self.path != "/api/ask":
+            return self.respond(404, "text/plain", b"Not found")
+        if self.headers.get_content_type() != "application/json":
+            return self.respond(415, "text/plain", b"Expected JSON")
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096:
+                return self.respond(413, "text/plain", b"Invalid question size")
+            self.connection.settimeout(10)
+            request = json.loads(self.rfile.read(size))
+            now = int(time.time())
+            frame, question, focus = question_frame(request, self.server.live.latest, now)
+        except (ValueError, RecursionError, TimeoutError):
+            return self.respond(400, "text/plain", b"Invalid question or source")
+        if frame is None:
+            return self.respond(503, "text/plain", b"Waiting for telemetry")
+        result = answer(frame, question, source=request["source"], now=now, focus=focus,
+                        port=self.server.copilot_port)
+        self.respond(200, "application/json", json.dumps(result, allow_nan=False).encode())
 
     def do_GET(self):
         target = urlsplit(self.path)
@@ -185,6 +238,7 @@ class Handler(BaseHTTPRequestHandler):
                 "cloudLab": live.history.monitor.cloud_lab,
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),
+                "copilotModel": bool(self.server.copilot_port),
                 "faults": list(FAULTS),
                 "multiple": MULTIPLE,
             }
@@ -210,6 +264,7 @@ def main():
     parser.add_argument("--expect-data", action="store_true")
     parser.add_argument("--cloud-lab", action="store_true", help="Start in live mode with the cloud lab N3, N4 and N6 checks")
     parser.add_argument("--ai-port", type=int)
+    parser.add_argument("--copilot-port", type=int, help="Local llama.cpp port for classifying dashboard questions")
     parser.add_argument("--history-dir", type=Path, default=DEFAULT_DIR, help="Local incident directory")
     parser.add_argument("--no-history", action="store_true", help="Keep incidents in memory only and skip the audit")
     args = parser.parse_args()
@@ -218,10 +273,11 @@ def main():
         parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
     if args.interval < 1 or args.min_ues < int(args.expect_data or args.cloud_lab):
         parser.error("Invalid poll interval or registration floor")
-    if args.ai_port is not None and not 1 <= args.ai_port <= 65535:
+    if any(port is not None and not 1 <= port <= 65535 for port in (args.ai_port, args.copilot_port)):
         parser.error("Invalid local model port")
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+        server.copilot_port = args.copilot_port
         server.live = Live(args.prometheus, monitor, args.interval, None if args.no_history else args.history_dir,
                            collect=reader(args.prometheus))
         threading.Thread(target=server.live.run, daemon=True).start()

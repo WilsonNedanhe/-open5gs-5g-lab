@@ -45,6 +45,13 @@ The [cloud lab guide](cloud-lab/README.md) covers resources, an optional
 recovery drill and shutdown. This deployment runs separately from the
 original lab below.
 
+Open **[Telecom copilot](http://127.0.0.1:3100/#copilot)** to ask about
+the selected source. Try “Is the core healthy?” or open an incident and
+select **Ask Copilot**. Follow up with “What evidence supports that?” and
+“Was recovery verified?” Answers include timestamps, saved evidence and
+Open5GS references. The [copilot guide](core_agent/README.md#telecom-copilot)
+explains the optional local model and the read-only question API.
+
 For an operator-approved, reversible change in the disposable guest, see
 the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard
 deployment stays read-only.

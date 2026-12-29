@@ -1,6 +1,8 @@
 import { topology, nodes } from "./topology.js"
+import { createCopilot } from "./copilot.js"
 
 const paths = {
+  send:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   activity: '<path d="M2 12h5l3-9 4 18 3-9h5"/>',
   book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
@@ -131,6 +133,7 @@ const empty = title => `<div class="empty">${title}</div>`
 const titleOf = id=>config.guides[id].title
 const incidentKey=e=>e.id+"-"+e.opened
 const byKey=id=>data.incidents.find(e=>incidentKey(e)===id)
+const copilot=createCopilot({el,icon,when,age})
 function incidentTable(items,recent=false) {
   if(!items.length) return empty(!data.incidents.length?"No incidents recorded":"No matching incidents")
   return `<div class="incident-list ${recent?"short":""}">
@@ -407,6 +410,7 @@ function investigation(e){
     ${sourceLinks(e)}
     <div class="dialog-buttons">
       ${button("guide","Full runbook",e.id)}
+      ${button("askcase","Ask Copilot",incidentKey(e))}
       ${!live()&&!e.resolved ? awaitingEvidence()?collectButton():button("recover",score?"Confirm next sample":"Simulate recovery","","button primary"):""}
     </div>`]
 }
@@ -483,6 +487,7 @@ function detail(type,id) {
       ["Session and traffic checks",!live()||config.expectData?"Enabled":"Disabled"],
       ["UE to N6 probe",cloud()?"Enabled":"Disabled"],
       ["Triage",live()&&config.model?"Local model with fallback":"Open5GS runbooks"],
+      ["Copilot",config.copilotModel?"Local model with fallback":"Local rules"],
       ["Recovery confirmation","2 fresh observations"],
       ["Incident history",live()?storageNames[data.memory?.storage]:"Isolated replay"],
     ].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
@@ -539,7 +544,7 @@ function notify(message) {
   noticeTimer=setTimeout(()=>el("notice").hidden=true,3300)
 }
 function navigate() {
-  const pages={overview:"Network overview",incidents:"Incidents",runbooks:"Runbooks"}
+  const pages={overview:"Network overview",incidents:"Incidents",runbooks:"Runbooks",copilot:"Telecom copilot"}
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
@@ -597,6 +602,7 @@ function render(){
   el("recent").innerHTML=incidentTable(data.incidents.slice(0,4),true)
   results()
   analysis(unavailable)
+  copilot.update(data,live()?{source:"live"}:{source:"demo",scenario,step,start:frames[0].time})
   if(dialog && ["incident","causes","metric","expand","node","alerts","timeline","repair","pfcp","history","outcome","forecast"].includes(dialog.type)){
     const pos=el("dialog").scrollTop
     openDialog(dialog.type,dialog.id)
@@ -621,7 +627,7 @@ async function load(mode,fault=scenario){
     source=mode
     offline=false
     if(live()) data=next
-    else {frames=next;step=0;scenario=fault;data=frames[0]}
+    else {frames=next;step=0;scenario=fault;data=frames[0];copilot.clear()}
     render()
   }catch{
     if(ticket!==fetching) return
@@ -643,6 +649,12 @@ document.addEventListener("click",async event=>{
   const {action,id}=target.dataset
   if(action==="sources"){menu(el("sources").hidden);return}
   if(action==="close"){closeDialog();return}
+  if(action==="askcase"){
+    closeDialog()
+    location.hash="copilot"
+    copilot.investigate(byKey(id))
+    return
+  }
   if(action==="source"){
     menu(false); closeDialog()
     if(source!==id) {filter="all";el("query").value="";await load(id)}

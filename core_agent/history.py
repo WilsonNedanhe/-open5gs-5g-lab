@@ -75,7 +75,7 @@ class History:
             self.checkpoint.save(self)
         report["memory"] = lessons(self, self.audit, snapshot.trial)
         return {
-            "time": stamp, "series": list(self.series),
+            "time": stamp, "series": list(self.series), "sample_times": snapshot.stamps,
             "incidents": incidents + list(self.resolved),
             "timeline": report["timeline"],
             "repair": trial,

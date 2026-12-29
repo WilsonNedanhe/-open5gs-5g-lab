@@ -54,6 +54,77 @@ prioritizes checks on live incidents when configured. Use `--port` to change
 the dashboard port. The built-in server has no login or TLS. Keep its
 loopback binding unless using an access-controlled private preview or proxy.
 
+## Telecom copilot
+
+Open [Copilot](http://127.0.0.1:3100/#copilot) or choose **Ask Copilot**
+on an incident. The sidebar shows the current source, aggregate counts
+and recent incidents. Answers retain their observation time as the dashboard
+refreshes. Use **New chat** to clear the conversation, or clear the
+incident shown above the question field to ask about another event.
+
+| Question | Evidence used |
+| --- | --- |
+| Is the core healthy? | Open incidents, unavailable checks, warnings and fresh measurements |
+| How many UEs are registered? | AMF aggregate and measurement time |
+| Why did the last N6 echo fail? | Matching incident, ranked explanations, follow-up measurements and Open5GS guidance |
+| Was recovery verified? | The selected incident's confirmation count or closing measurements and duration |
+| How often has this happened? | Retained recoveries of the selected type and their median duration |
+| Can N4 be up while N6 fails? | Peer counts, session state, N3 traffic and private echo results |
+| What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
+| What does PFCP do? | Local protocol notes and links to Open5GS documentation |
+
+Live answers use the observer's published data. Asking a question cannot
+poll Prometheus, advance a verification, issue a command, approve a repair
+or alter the audit. Missing or stale measurements remain unknown. A
+passing private echo cannot establish public Internet access. The
+copilot cites reviewed local guidance and provides links to the original
+documentation. It does not fetch new pages during a conversation.
+
+The dashboard keeps up to 12 turns in tab memory. Changing sources or
+starting a new replay clears the chat. Refreshing the page also clears it.
+An incident follow-up refers to its fault type and detection time. The
+server uses that pair to look up evidence in the selected source. If the
+record has left the history window, the copilot reports that it is missing.
+Avoid subscriber identifiers, credentials or raw logs in questions.
+
+### Optional model for questions
+
+The default uses local rules. To enable language interpretation, start the
+[loopback model](#optional-local-ai-triage) and launch the dashboard with
+the separate `--copilot-port` option.
+
+```bash
+python3 -m core_agent.dashboard --cloud-lab --interval 5 --copilot-port 18085
+```
+
+The model receives only a submitted question and an optional previous
+topic. The [classifier](model.py) accepts only a fixed intent and topic
+from the model. The [answer handler](copilot.py) applies explicit telecom
+terms and builds the reply from checked measurements, incident records
+and runbooks. The model cannot supply a measurement, a URL or executable
+instructions. If the model is busy, invalid or unreachable the copilot
+uses rules and labels the fallback. The separate `--ai-port` flag controls
+incident triage. Enabling the copilot alone leaves that setting unchanged.
+
+### Question API
+
+Send a JSON POST to the dashboard. The request body limit is 4 KiB and the
+question limit is 360 characters. The API never accepts client-provided
+measurements, diagnostic commands, PromQL or target URLs.
+
+```bash
+curl -fsS http://127.0.0.1:3100/api/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"live","question":"Why did the last N6 echo fail?"}'
+```
+
+For a follow-up include the previous answer's `focus` object in the new
+request. Responses include `source`, `time`, `method`, `stale`, `title`,
+`lines`, `facts`, `references`, `focus` and `suggestions`. Times are Unix
+seconds. For a replay send `source` set to `demo`, its `scenario`, zero-based
+`step` and `start` from the first frame's `time`. The server reconstructs
+the specified replay independently of live monitoring.
+
 ## Run from the repository root
 
 Python 3.10+ is sufficient. Run the replay first, then pick one live mode when
