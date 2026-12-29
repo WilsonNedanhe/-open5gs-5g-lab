@@ -307,7 +307,7 @@ dialog.wide{width:96vw}
 #forecast strong{margin-left:auto;white-space:nowrap;font-weight:600;font-size:13px}
 #forecast:hover{background:#fff0d2}
 .trend{margin:14px 0;background:#f8f9fd;border:1px solid var(--line);padding:14px;border-radius:12px}
-dialog p+dl,dialog p+.hint{margin-top:14px}
+dialog p+dl,dialog p+.hint,dialog .finding+.hint{margin-top:14px}
 .trend svg{width:100%}
 .trend .inline{margin-top:16px;gap:8px}
 .trend .falling{color:var(--purple)}
@@ -458,4 +458,13 @@ dialog.case-view{width:min(93vw,890px)}
   #new-chat{padding:5px 0;gap:4px}
   #ask-form{padding:7px 8px}
   #question{font-size:13px}
+}
+.policy{width:100%;display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:16px 24px;color:var(--purple);font-size:13px}
+.policy:hover{background:#faf9ff}
+.policy b{color:var(--ink);font-weight:600}
+.policy small{margin-left:auto;color:var(--muted);font-size:13px}
+@media(max-width:760px){
+  .policy{flex-wrap:wrap;gap:8px;padding:16px}
+  .policy small{order:1;width:100%;font-size:12px}
+  .policy svg:last-child{margin-left:auto}
 }

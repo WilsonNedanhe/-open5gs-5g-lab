@@ -23,7 +23,8 @@ authorized spectrum and test credentials if you connect real equipment.
 - Grafana alert rules for core health and registered UE availability
 - Mailpit for local alert delivery testing
 - A subscriber inventory exporter that never exposes authentication keys
-- A read-only 5G agent with Open5GS troubleshooting references and recovery checks
+- A read-only 5G monitor with Open5GS troubleshooting references and recovery checks
+- A separate [automatic repair controller](cloud-lab/REPAIR.md#preapprove-one-automatic-repair) for preapproved N4 or N6 lab exercises
 - An [isolated cloud lab](cloud-lab/README.md) with live Open5GS telemetry and a UE-to-N6 test
 
 ## Start the cloud lab
@@ -55,6 +56,12 @@ explains the optional local model and the read-only question API.
 For an operator-approved, reversible change in the disposable guest, see
 the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard
 deployment stays read-only.
+
+An operator can also [preapprove one automatic lab repair](cloud-lab/REPAIR.md#preapprove-one-automatic-repair).
+The agent checks the diagnosis twice, applies one permitted action and
+requests rollback if tentative verification fails. After the guest commits,
+two new observations must confirm service. Open **Incidents → Automatic
+repairs** to review progress or ask the copilot “Is automation armed?”
 
 To see how CoreScope [investigates a fault](core_agent/README.md#root-cause-investigation),
 choose **Demo lab → Simulate fault → Investigate a failed UE echo**.

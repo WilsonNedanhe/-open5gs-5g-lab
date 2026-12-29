@@ -231,8 +231,61 @@ const sourceLinks=g=>`<h4>Open5GS references</h4><div class="refs">${g.sources.m
 }).join("")}</div>`
 const evidence = values=> `<dl>${Object.entries(values).map(([k,v])=>`<div><dt>${labels[k]||k}</dt><dd>${num(v)}</dd></div>`).join("")}</dl>`
 const hint=(text)=>`<div class="hint">${text}</div>`
+const policyStages={
+  off:["Off","A local operator can authorize one future N4 or N6 exercise. No approval is recorded."],
+  armed:["Armed","Waiting for one new exercise within the approved window."],
+  observing:["Checking the fault","Two distinct fault observations must agree with the investigation before any change."],
+  applying:["Applying repair","The controller claimed this trial and is rechecking authorization."],
+  verifying:["Verifying repair","The guest will revert the change unless two healthy observations pass and the controller commits."],
+  committing:["Awaiting commit","The tentative change passed both health checks. Waiting for the guest to confirm the commit."],
+  confirming:["Checking service","The guest confirmed the commit. Two new service checks must pass."],
+  verified:["Recovery verified","The guest committed the change. Two later checks confirmed both PFCP peers, one registered UE, one PDU session, N3 traffic and a successful private N6 echo."],
+  rolled_back:["Rolled back","The guest confirmed rollback. The exercise timer handles final cleanup. Check the incident for service recovery."],
+  unconfirmed:["Outcome unknown","The controller could not confirm the guest outcome. Inspect the guest before any new exercise."],
+  unverified:["Recovery unverified","The guest committed the repair. Independent service checks did not confirm recovery. Investigate before retrying."],
+  blocked:["Blocked","The exercise did not qualify for an automated repair. Review the fault evidence and local controller output."],
+  cancelled:["Cancelled","Approval was withdrawn before the repair."],
+  expired:["Expired","The approval window closed before the repair."],
+  unavailable:["Status unavailable","Check the policy journal on the local controller."],
+  interrupted:["Status stale","The controller stopped reporting. Check the local controller and guest state."],
+}
+function policyInfo(){
+  if(!cloud() || !data.policy)return null
+  const p=data.policy
+  const busy=["armed","observing","applying","verifying","committing","confirming"].includes(p.stage)
+  const stage=busy && (offline || Date.now()/1000-p.time>20)?"interrupted":p.stage
+  const [label,description]=policyStages[stage]
+  const mode=["interrupted","unavailable"].includes(stage)?"Unknown":busy?"In progress":"Off"
+  return {...p,stage,mode,label,description}
+}
+function policyRow(){
+  const p=policyInfo()
+  if(!p)return ""
+  const detail=p.scope?p.scope.toUpperCase()+" · "+p.label+" · "+when(p.time):p.description
+  return `<button class="policy" data-action="policy">${icon("settings")}
+    <b>Automatic repairs</b><span class="tag">${p.mode}</span>
+    <small>${detail}</small>${icon("right",16)}</button>`
+}
+function policyDetails(){
+  const p=policyInfo()
+  if(!p)return empty("Policy status unavailable")
+  return `<section class="finding">
+    <h4>${p.scope?p.scope.toUpperCase()+" · ":""}${p.label}<span class="tag">Automation · ${p.mode}</span></h4>
+    <p>${p.description}</p>
+    ${p.reason?`<p>${p.reason}</p>`:""}
+    ${p.scope?`<dl>
+      <div><dt>Trial</dt><dd>${p.trial || "Awaiting exercise"}</dd></div>
+      <div><dt>Permitted action</dt><dd>${p.scope==="n4"?"Restore PFCP addresses":"Enable private echo replies"}</dd></div>
+      <div><dt>Fault observations</dt><dd>${p.checks} of 2</dd></div>
+      <div><dt>Post-commit checks</dt><dd>${p.proofs} of 2</dd></div>
+      <div><dt>Approval window</dt><dd>${time(p.issued)} – ${time(p.expires)}</dd></div>
+      <div><dt>Last update</dt><dd>${when(p.time)}</dd></div>
+    </dl>`:""}
+  </section>
+  ${hint("Only a local operator can grant or withdraw a one-use approval. Each repair is limited to one disposable lab guest. The dashboard and copilot are read-only.")}`
+}
 const repairStages={
-  pending:["Awaiting review","Only a local operator can approve this trial. The controller rechecks the fault before applying the change."],
+  pending:["Awaiting review","A local operator must approve this trial or have preapproved the exercise. The controller rechecks the fault before applying the change."],
   verifying:["Verifying repair","The guest rolls back after 35 seconds unless the controller confirms two fresh health checks."],
   committed:["Repair committed","The guest accepted the change after verification. The monitor checks recovery independently."],
   rolled_back:["Repair rolled back","The guest reverted the change. The exercise timer handles final cleanup."],
@@ -241,8 +294,10 @@ const repairStages={
 }
 function repairDetails(trial, current, check){
   if(!trial)return ""
-  const [label,description]=repairStages[trial.stage]
-  const review=current && trial.stage==="pending" && data.recommendation?.id===trial.id
+  const policy=policyInfo()
+  const automatic=policy?.mode==="In progress" && policy.trial===trial.id
+  const [label,description]=automatic && trial.stage==="pending" ? [policy.label,policy.description] : repairStages[trial.stage]
+  const review=!automatic && current && trial.stage==="pending" && data.recommendation?.id===trial.id
   const n4=trial.scope==="n4"
   return `<section class="finding">
     <h4>${trial.scope.toUpperCase()} repair · ${label}</h4>
@@ -254,7 +309,8 @@ function repairDetails(trial, current, check){
     ${n4?"<p>Both functions must report a new association. The controller then checks peer counts, registration, the PDU session, N3 traffic and UE echo replies.</p>":""}
     ${trial.validate && ["pending","verifying"].includes(trial.stage)?"<p>After commit, the guest will request, probe and release one additional PDU session.</p>":""}
     ${check?`<h4>New PDU session · ${check.state}</h4><p>${check.detail}</p>${eventList(check.timeline)}`:""}
-    ${current && trial.stage==="pending" && !review?hint("No repair recommendation. Review the evidence and wait for all preflight checks to pass."):""}
+    ${automatic?button("policy","Automatic repair · "+policy.label,"","text-link"):""}
+    ${!automatic && current && trial.stage==="pending" && !review?hint("No repair recommendation. Review the evidence and wait for all preflight checks to pass."):""}
     ${review?`<p>The guest will undo the repair after 35 seconds unless two fresh health checks pass and the controller commits it.</p>
        <p>Review in a local terminal before ${time(trial.changed+55)}. The command prints the approval and rejection options if the checks pass.</p>
        <code>python3 -m core_agent.repair --scope ${trial.scope}</code>`:""}
@@ -298,6 +354,7 @@ function memoryPanel(){
         </svg><small>${c.rolled_back} rolled back · ${c.unconfirmed} unconfirmed</small>
       </button>`).join("")}
     </div>
+    ${policyRow()}
     ${m.repairs===null?hint("The local controller audit could not be read."):""}
     ${["unavailable","write_failed"].includes(m.storage)?hint("History could not be saved. Live monitoring continues in memory."):""}`
 }
@@ -363,7 +420,7 @@ function causeDetails(e){
           ${available<r.checks.length?"<p>Missing readings carry no weight.</p>":""}`:"<p>This replay uses only the initial metrics and classified events.</p>"}
         ${e.follow_up?`<p>Additional log evidence arrived at ${time(e.updated)}. It predates the failed measurement.</p>`:""}
         <h4>Next check</h4>${hint(r.next_check)}
-        ${suggestion?`<h4>For local approval</h4><p>${suggestion.action}. ${suggestion.verification}</p>`:""}
+        ${suggestion?`<h4>Recommended repair</h4><p>${suggestion.action}. ${suggestion.verification}</p>`:""}
         ${awaitingEvidence()?`<div class="dialog-buttons">${collectButton()}</div>`:""}
         ${finding?.timeline?.length?`<h4>Relevant events</h4>${eventList(finding.timeline)}`:""}
       </section>
@@ -416,6 +473,7 @@ function investigation(e){
 }
 
 function detail(type,id) {
+  if(type==="policy")return ["Automatic repairs",policyDetails()]
   if(type==="causes")return causeDetails(byKey(id))
   if(type==="forecast")return ["N3 early warning",forecastDetails(data.forecast)]
   if(type==="outcome")return [id.toUpperCase()+" repair outcomes",outcome(id)]
@@ -590,10 +648,12 @@ function render(){
   const newest=events.at(-1)
   el("timeline").hidden=!cloud() && (live() || !newest)
   const trial=cloud() && data.repair
+  const policy=policyInfo()
+  const checking=policy?.mode==="In progress" && policy.trial===trial?.id && trial.stage==="pending"
   el("repair").hidden=!trial
   el("repair").innerHTML=trial?`<button data-action="repair">
-    ${icon("settings",18)}<b>${trial.scope.toUpperCase()} repair</b><span>${repairStages[trial.stage][0]}${data.session_check?" · New PDU session "+data.session_check.state:""}</span>
-    <strong>${data.recommendation?"Review plan":"View details"}</strong>${icon("right",16)}</button>`:""
+    ${icon("settings",18)}<b>${trial.scope.toUpperCase()} repair</b><span>${checking?policy.label:repairStages[trial.stage][0]}${data.session_check?" · New PDU session "+data.session_check.state:""}</span>
+    <strong>${data.recommendation && !checking?"Review plan":"View details"}</strong>${icon("right",16)}</button>`:""
   el("timeline").innerHTML=`${icon("clock",17)}<b>${live()?"Event timeline":"Simulated timeline"}</b>
     <span class="tag">${events.length}</span>
     <span>${newest?`${time(newest.time)} · ${newest.source} · ${newest.message}`:"No events available"}</span>
@@ -603,7 +663,7 @@ function render(){
   results()
   analysis(unavailable)
   copilot.update(data,live()?{source:"live"}:{source:"demo",scenario,step,start:frames[0].time})
-  if(dialog && ["incident","causes","metric","expand","node","alerts","timeline","repair","pfcp","history","outcome","forecast"].includes(dialog.type)){
+  if(dialog && ["incident","causes","metric","expand","node","alerts","timeline","repair","policy","pfcp","history","outcome","forecast"].includes(dialog.type)){
     const pos=el("dialog").scrollTop
     openDialog(dialog.type,dialog.id)
     el("dialog").scrollTop=pos
@@ -633,6 +693,8 @@ async function load(mode,fault=scenario){
     if(ticket!==fetching) return
     offline=true
     el("banner").hidden=false
+    if(data && live())memoryPanel()
+    if(dialog?.type==="policy")openDialog("policy")
     el("banner").textContent="Dashboard connection lost. Displayed observations may be stale."
     el("connection").innerHTML='<i class="dot unknown"></i>Disconnected'
   }

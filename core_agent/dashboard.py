@@ -155,7 +155,7 @@ class Live:
             snapshot = poll(self.url, cloud_lab=self.history.monitor.cloud_lab)
         except TelemetryError:
             snapshot = Snapshot({}, {})
-        self.latest = self.history.observe(snapshot, int(time.time()))
+        self.latest = self.history.observe(snapshot, time.time())
 
     def run(self):
         while True:

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .investigation import Investigator
 from .memory import Checkpoint, lessons
+from .policy_status import summary as policy_summary
 
 
 class History:
@@ -34,6 +35,7 @@ class History:
         return cls(monitor, Checkpoint(directory, url, monitor, reader), audit, collect)
 
     def observe(self, snapshot, stamp):
+        observed_at, stamp = stamp, int(stamp)
         self.report = report = self.monitor.observe(snapshot)
         for event in report["events"]:
             name = event["id"]
@@ -43,7 +45,7 @@ class History:
                     self.opened[name]["repair"] = report["repair"]
         # Delayed evidence can arrive on the second passing poll. Include
         # it in the saved investigation before archiving a recovery.
-        self.investigator.update(self.opened, snapshot, report, stamp)
+        self.investigator.update(self.opened, snapshot, report, observed_at)
         for event in report["events"]:
             if event["event"] == "recovered":
                 name = event["id"]
@@ -74,11 +76,13 @@ class History:
         if self.checkpoint:
             self.checkpoint.save(self)
         report["memory"] = lessons(self, self.audit, snapshot.trial)
+        report["policy"] = policy_summary(self.audit.parent, stamp) if self.audit else None
         return {
             "time": stamp, "series": list(self.series), "sample_times": snapshot.stamps,
             "incidents": incidents + list(self.resolved),
             "timeline": report["timeline"],
             "repair": trial,
+            "policy": report["policy"],
             "recommendation": report["recommendation"],
             "session_check": report["session_check"],
             "investigations": report["investigations"],

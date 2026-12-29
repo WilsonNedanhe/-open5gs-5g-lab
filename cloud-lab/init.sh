@@ -160,7 +160,7 @@ while true; do
     # At most one private N4 or N6 exercise per boot.
     if [ "$result" = 1 ]; then
         passes=$((passes + 1))
-        if [ "$passes" = 12 ] && [ "$N4_DRILL" = repair ]; then
+        if [ "$passes" = "${N4_PROBES:-12}" ] && [ "$N4_DRILL" = repair ]; then
             sh /repair.sh "$LAB_TRIAL" n4 &
         elif [ "$passes" = 12 ] && [ "$N6_DRILL" = repair ]; then
             /sbin/ip netns exec dn sh /repair.sh "$LAB_TRIAL" n6 &

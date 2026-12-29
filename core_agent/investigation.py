@@ -191,7 +191,8 @@ class Investigator:
         self.collect = collect
         self.pending = {}
 
-    def update(self, opened, snapshot, report, stamp):
+    def update(self, opened, snapshot, report, observed_at):
+        stamp = int(observed_at)
         fresh, changed, requests = set(), set(), {}
         for event in report["events"]:
             if event["event"] == "opened":
@@ -241,7 +242,7 @@ class Investigator:
         report["root_causes"] = {name: item["root_cause"] for name, item in opened.items()
                                  if "root_cause" in item}
         report["updated_causes"] = sorted(changed)
-        report["recommendation"] = recommendation(snapshot, report, opened, stamp)
+        report["recommendation"] = recommendation(snapshot, report, opened, observed_at)
 
 
 def recommendation(snapshot, report, opened, now):

@@ -152,7 +152,7 @@ def main():
         except TelemetryError as exc:
             report["error"] = str(exc)
             snapshot = Snapshot({}, {})
-        history.observe(snapshot, int(time.time()))
+        history.observe(snapshot, time.time())
         report.update(history.report)
         display(report, args.json)
         if args.once:

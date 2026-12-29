@@ -16,6 +16,99 @@ A separate virtual serial channel for the chosen exercise accepts a fixed
 verb and the boot's random numeric trial ID. Access to Docker controls
 authorization. Keep the socket private.
 
+## Preapprove one automatic repair
+
+A trusted local operator can approve one future exercise before the fault
+occurs. This is optional. The normal lab has no repair channel and the
+controller never starts automatically. Use the same checkout, Linux user
+and local Prometheus port for the controller and dashboard. Keep the
+Docker socket and `.corescope/` private. The dashboard and copilot have
+no route for issuing commands.
+
+Start with a healthy cloud lab. Choose **one** of the following command
+pairs. Each recreates only the disposable core guest and temporarily
+interrupts its metrics. Run the foreground controller immediately after
+the guest starts, before it injects the fault. Omit the manual approval
+steps below for this run.
+
+**Private N6 echo**
+
+```bash
+LAB_N6_DRILL=repair LAB_N4_DRILL=0 docker compose -f cloud-lab/compose.yaml up -d --no-deps --force-recreate core
+python3 -m core_agent.autonomy --preapprove n6 --window 180
+```
+
+**Private N4 association**
+
+```bash
+LAB_N4_DRILL=warmup LAB_N6_DRILL=0 docker compose -f cloud-lab/compose.yaml up -d --no-deps --force-recreate core
+python3 -m core_agent.autonomy --preapprove n4 --window 270
+```
+
+The N4 warmup waits for 62 successful probes instead of 12. This lets
+the previous guest age out of the two-minute SMF and UPF restart check.
+A recent restart still blocks automation. The separate `validate` exercise
+that requests an extra PDU session requires manual approval.
+
+Check **Incidents → Automatic repairs** or run the first command below
+for read-only status. From another terminal, the second command requests
+withdrawal while waiting or verifying. Check the controller's final
+output and guest acknowledgement. A withdrawal that arrives after the
+commit decision cannot undo the repair.
+
+```bash
+python3 -m core_agent.autonomy
+python3 -m core_agent.autonomy --cancel
+```
+
+### How the controller decides
+
+1. The window is 1–300 seconds, measured against both wall and monotonic
+   clocks. A local lock excludes concurrent manual decisions and policy
+   runs. Only the first new exercise can qualify. Existing faults, scope
+   changes, replaced trial IDs and new-session tests cannot use this grant.
+2. The controller requires two distinct failed observations with every
+   required timestamp and UE probe start advancing. It repeats the
+   event-time investigation for each and again at the final preflight.
+   The diagnosis must be observed, unique and consistent with all required
+   follow-ups. Both peers must report one session and the UPF must report
+   a QoS flow. Evidence must be at most 12 seconds old. The 55-second
+   guest decision window still applies.
+3. Before sending the fixed action the controller creates a one-use claim
+   and saves the decision. The guest and controller separately verify the
+   tentative change. Expiry, withdrawal, failed checks or loss of telemetry
+   during verification trigger a rollback request. The guest's 35-second
+   watchdog also protects against controller loss.
+4. A guest commit starts a separate 25-second observation period. Two
+   new healthy observations after acknowledgement must confirm both PFCP
+   peers, all four scrapes, one registered UE, one PDU session, no new
+   authentication faults, bidirectional N3 traffic and private UE echo.
+   The check covers the existing lab session and private destination only.
+
+A successful run exits zero with `verified`. All other repair runs exit
+nonzero. `blocked`, `expired` or `cancelled` before application require a
+new decision. `rolled_back` means the guest confirmed reversal and the
+105-second cleanup timer will restore the lab. `unconfirmed` means the
+guest outcome is uncertain. `unverified` means the guest committed but
+the later service checks failed or were incomplete. Inspect the guest and
+incident before any further exercise. There are no automatic retries.
+
+The separate `.corescope/policy.jsonl` journal stores stages, reasons and
+measurement timestamps. The approval in `repairs.jsonl` carries the policy
+ID. The current controller periodically refreshes its status. A missing
+update for over 20 seconds during an active run is shown as stale.
+A restart never restores approval. Use the same checkout to retain the
+local claim files and avoid concurrent operators across different hosts.
+
+Return the lab to normal mode after **each** exercise to remove the
+command channel. Leaving the exercise enabled would start another fault
+on the next guest boot.
+
+```bash
+LAB_N4_DRILL=0 LAB_N6_DRILL=0 docker compose -f cloud-lab/compose.yaml up -d --no-deps core
+python3 -m core_agent.labcheck --prometheus "http://127.0.0.1:${LAB_PROM_PORT:-9090}"
+```
+
 ## Start one exercise
 
 Follow the [cloud lab setup](README.md) first. Leave the dashboard running with

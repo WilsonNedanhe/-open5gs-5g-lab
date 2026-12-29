@@ -231,8 +231,8 @@ def repair_outcomes(path, exclude=None):
                     counts["failed"] += 1
                 else:
                     counts["incomplete"] += 1
-        elif events in (["rollback_requested", "rolled_back"],
-                        ["verification_pass", "rollback_requested", "rolled_back"]):
+        elif (events[-2:] == ["rollback_requested", "rolled_back"]
+              and events[:-2] in ([], accepted[:1], accepted[:2], accepted[:3])):
             counts["rolled_back"] += 1
         else:
             counts["unconfirmed"] += 1

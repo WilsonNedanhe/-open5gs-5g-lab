@@ -11,6 +11,16 @@ exercise accepts a decision. Neither the monitor nor the web server can
 send repair commands. The dashboard and JSON report show the guest's
 latest `repair` status when available.
 
+The [one-use controller](../cloud-lab/REPAIR.md#preapprove-one-automatic-repair)
+can preapprove a future disposable lab exercise. It acts only on a fresh,
+uncontested diagnosis with two advancing measurements and a final preflight.
+It requests rollback on failed tentative verification and requires two more
+healthy checks after a guest commit. The agent never restores a grant from
+history. Run `python3 -m core_agent.autonomy` for status only. The dashboard
+and CLI JSON expose a read-only `policy` summary for the local cloud lab
+when history is enabled. Demo replays and remote sources have no policy
+status. The incident monitor continues to decide recovery independently.
+
 ## CoreScope dashboard
 
 Run `python3 -m core_agent.dashboard` from the repository root and visit
@@ -71,6 +81,7 @@ incident shown above the question field to ask about another event.
 | How often has this happened? | Retained recoveries of the selected type and their median duration |
 | Can N4 be up while N6 fails? | Peer counts, session state, N3 traffic and private echo results |
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
+| Is automation armed? | Latest local policy stage, fault observations and post-commit service checks |
 | What does PFCP do? | Local protocol notes and links to Open5GS documentation |
 
 Live answers use the observer's published data. Asking a question cannot

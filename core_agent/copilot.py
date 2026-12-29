@@ -3,6 +3,7 @@
 import re
 
 from .model import classify
+from .policy_status import ACTIVE
 from .runbooks import FUNCTIONS, GUIDES, METRICS, QUICKSTART, TROUBLE
 
 
@@ -87,9 +88,11 @@ def route(question, focus, port):
     text = question.lower().strip(" ?!.")
     if re.search(r"\b(imsi|supi|msisdn|password|secret|token|opc|private key)\b|\d{8,}", text):
         return "private", "core", "rules"
-    action = r"\b(restart|reboot|delete|execute|apply|approve|reject|disable|enable|reconfigure|run|stop|start)\b"
+    action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    if re.search(r"\b(autonomy|autonomous|automation|automated|automatic|preapproval|armed|(?:repair|remediation) policy|policy (?:status|active))\b", text):
+        return "policy", "core", "rules"
     if (re.search(r"\b(n6|echo|ping)\b", text) and re.search(r"\b(n[34]|pfcp|pdu|registered)\b", text)
             and not re.search(r"\b(last|incident|recovered|recovery|internet)\b", text)):
         return "path", "reachability", "rules"
@@ -166,6 +169,23 @@ def answer(data, question, *, source, now, focus=None, port=None):
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "policy":
+        policy = data.get("policy")
+        if stale or not policy or policy["stage"] in ("unavailable", "interrupted"):
+            return reply("Policy status unavailable", "Check the local controller and guest before acting.", refs=())
+        if policy["stage"] == "off":
+            return reply("Automation off", "No local preapproval is recorded.", refs=())
+        stage = policy["stage"]
+        active = stage in ACTIVE
+        if active and now - policy["time"] > 20:
+            return reply("Policy status unavailable", "Check the local controller for a fresh observation.", refs=())
+        fact("Last policy stage", stage.replace("_", " "), policy["time"])
+        fact("Fault observations", f"{policy['checks']} of 2")
+        fact("Post-commit checks", f"{policy['proofs']} of 2")
+        return reply(f"{policy['scope'].upper()} automation · {'in progress' if active else 'off'}",
+                     policy.get("reason"),
+                     "A local operator can preapprove one disposable lab repair. Chat cannot grant or withdraw approval.",
+                     "Only two fresh service checks after commit count as verified recovery.", refs=())
     if intent == "other":
         return reply("I need a 5G core question", "Ask about UE registration, PDU sessions, N3 traffic, N4 association or the N6 echo test.", refs=())
     if "internet" in question.lower() and intent != "guide":

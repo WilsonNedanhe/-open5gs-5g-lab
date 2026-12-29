@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .labcheck import REQUIRED
@@ -22,6 +23,20 @@ CHANNELS = {"n4": "/tmp/n4.in", "n6": "/tmp/n6.in"}
 
 class Refused(Exception):
     """No action is authorized or the outcome cannot be confirmed."""
+
+
+@contextmanager
+def controller_lock():
+    """Only one local operator or policy may control the disposable guest."""
+    import fcntl
+
+    AUDIT.parent.mkdir(exist_ok=True, mode=0o700)
+    with (AUDIT.parent / "controller.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Refused("Another lab controller is active") from exc
+        yield
 
 
 def audit(ticket, event, **details):
@@ -64,7 +79,7 @@ def await_stage(url, ticket, scope, expected):
         snapshot = current(url, ticket, scope)
         if snapshot.trial.stage == expected:
             audit(ticket, expected, guest_time=snapshot.trial.changed)
-            return
+            return snapshot
         if snapshot.trial.stage not in ("pending", "verifying"):
             audit(ticket, snapshot.trial.stage, guest_time=snapshot.trial.changed)
             raise Refused("Guest reports " + snapshot.trial.stage)
@@ -87,18 +102,31 @@ def reconnected(snapshot, baseline):
             and all(snapshot.stamps[k] > baseline for k in REQUIRED))
 
 
-def verify(url, ticket, scope, started):
+def advanced(snapshot, previous):
+    return (snapshot.trial.probe_started > previous.trial.probe_started
+            and all(snapshot.stamps[k] > previous.stamps[k] for k in REQUIRED))
+
+
+def verify(url, ticket, scope, started, policy=None):
     deadline = time.monotonic() + (25 if scope == "n4" else 22)
     previous = None
     while time.monotonic() < deadline:
         snapshot = current(url, ticket, scope)
         trial = snapshot.trial
+        if policy:
+            policy.check()
+            if time.time() - policy.updated >= 8:
+                policy.record("verifying")
+            if trial.validate:
+                raise Refused("Unexpected session validation mode")
         if trial.stage not in ("pending", "verifying"):
             raise Refused("Unexpected guest state " + trial.stage)
         if trial.stage == "verifying":
             baseline = max(started, trial.changed)
             # A request sent before the change may time out after it.
             if trial.probe_started > baseline and all(snapshot.stamps.get(k, 0) > baseline for k in REQUIRED):
+                if policy and any(not 0 <= time.time() - snapshot.stamps[k] <= 12 for k in REQUIRED):
+                    raise Refused("Stale verification evidence")
                 report = Monitor(cloud_lab=True).observe(snapshot)
                 if (report["unknown"] or snapshot.values["registered"] != 1
                         or snapshot.values["sessions"] != 1 or set(report["active"]) - {"association"}):
@@ -109,8 +137,7 @@ def verify(url, ticket, scope, started):
                         raise Refused("PFCP association checks failed")
                     time.sleep(1)
                     continue
-                if previous is None or (trial.probe_started > previous.trial.probe_started
-                                        and all(snapshot.stamps[k] > previous.stamps[k] for k in REQUIRED)):
+                if previous is None or advanced(snapshot, previous):
                     audit(ticket, "verification_pass", stamps={k: snapshot.stamps[k] for k in REQUIRED})
                     if previous is not None:
                         return
@@ -155,7 +182,7 @@ def verify_session(url, ticket):
     raise Refused("N4 committed but the new session and cleanup could not be verified")
 
 
-def execute(url, ticket, reject=False, scope="n6"):
+def execute(url, ticket, reject=False, scope="n6", *, policy=None):
     snapshot = current(url, ticket, scope)
     if snapshot.trial.stage != "pending":
         raise Refused("This exercise no longer accepts a decision")
@@ -166,25 +193,41 @@ def execute(url, ticket, reject=False, scope="n6"):
         return
     if not eligible(snapshot, time.time(), scope):
         raise Refused("Preflight failed or approval window closed")
+    if policy:
+        policy.claim(snapshot)
+    source = {"policy": policy.id} if policy else {}
     if scope == "n4":
-        audit(ticket, "approved", scope=scope, validate=snapshot.trial.validate, before={"pfcp_addresses": "isolated"},
+        audit(ticket, "approved", scope=scope, **source, validate=snapshot.trial.validate, before={"pfcp_addresses": "isolated"},
               after={"pfcp_addresses": "restored"}, peer_loss={k: snapshot.stamps[k] for k in PEERS})
     else:
-        audit(ticket, "approved", scope=scope, before={"icmp_echo_ignore_all": 1},
+        audit(ticket, "approved", scope=scope, **source, before={"icmp_echo_ignore_all": 1},
               after={"icmp_echo_ignore_all": 0}, failed_probe=snapshot.stamps["n6_success"])
-    send(ticket, "apply", scope)
+    if policy:
+        policy.check()
     try:
-        verify(url, ticket, scope, time.time())
-    except (Refused, TelemetryError, OSError, KeyboardInterrupt):
+        send(ticket, "apply", scope)
+        if policy:
+            policy.record("verifying")
+        verify(url, ticket, scope, time.time(), policy)
+        if policy:
+            policy.record("committing")
+            policy.check()
+        audit(ticket, "commit_requested")
+        if policy:
+            policy.check()
+    except (Refused, TelemetryError, OSError, KeyboardInterrupt) as exc:
         send(ticket, "rollback", scope)
         audit(ticket, "rollback_requested")
         await_stage(url, ticket, scope, "rolled_back")
+        if policy:
+            policy.failure(exc, "verification")
+            policy.record("rolled_back")
         raise
-    audit(ticket, "commit_requested")
     send(ticket, "commit", scope)
-    await_stage(url, ticket, scope, "committed")
+    confirmed = await_stage(url, ticket, scope, "committed")
     if snapshot.trial.validate:
         verify_session(url, ticket)
+    return confirmed
 
 
 def main():
@@ -202,7 +245,8 @@ def main():
     try:
         if args.approve is not None or args.reject is not None:
             ticket = args.reject if args.reject is not None else args.approve
-            execute(url, ticket, reject=args.reject is not None, scope=args.scope)
+            with controller_lock():
+                execute(url, ticket, reject=args.reject is not None, scope=args.scope)
             return 0
         deadline = time.monotonic() + (args.wait or 0)
         while True:

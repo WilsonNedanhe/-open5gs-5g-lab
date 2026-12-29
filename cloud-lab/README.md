@@ -101,6 +101,10 @@ and [Open5GS troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoo
 
 This short drill restores replies automatically. To test operator approval,
 verification and rollback, use the [controlled repair exercises](REPAIR.md).
+An optional [one-use preapproval](REPAIR.md#preapprove-one-automatic-repair)
+allows automatic remediation of a single future N4 or N6 exercise.
+`LAB_N4_DRILL=warmup` gives the guest time to establish a clean restart
+history before the fault. No approval is granted by the boot mode alone.
 Choose N4 to isolate session control while the existing UE can keep passing
 traffic, or N6 to suppress echo replies on the private data host.
 The [N4 validation variant](REPAIR.md#verify-a-new-session-after-n4-repair)
