@@ -186,8 +186,10 @@ function analysis(unavailable) {
       ${item?detailsLink(item):""}`
   }else{
     const finding=item.follow_up || item.diagnosis
-    label=finding ? diagnosisLevel(finding) : item.prioritized_by==="local_model"?"Local AI":"Open5GS"
-    content=`<h3>${item.title}</h3><p>${describe(item)} ${finding?.explanation || item.first_check}</p>${detailsLink(item)}`
+    const cause=item.root_cause
+    label=cause?causeLabel(cause):finding ? diagnosisLevel(finding) : item.prioritized_by==="local_model"?"Local AI":"Open5GS"
+    content=`<h3>${cause?.leading || item.title}</h3><p>${describe(item)} ${cause?.next_check || finding?.explanation || item.first_check}</p>
+      ${cause?button("causes","Compare explanations",incidentKey(item),"text-link"):detailsLink(item)}`
   }
   el("method").innerHTML=label?`<span class="tag">${label}</span>`:""
   const verification=item && !historical && !unavailable && !groups.length && !data.forecast &&
@@ -237,7 +239,7 @@ const repairStages={
 function repairDetails(trial, current, check){
   if(!trial)return ""
   const [label,description]=repairStages[trial.stage]
-  const review=current && trial.stage==="pending"
+  const review=current && trial.stage==="pending" && data.recommendation?.id===trial.id
   const n4=trial.scope==="n4"
   return `<section class="finding">
     <h4>${trial.scope.toUpperCase()} repair · ${label}</h4>
@@ -249,6 +251,7 @@ function repairDetails(trial, current, check){
     ${n4?"<p>Both functions must report a new association. The controller then checks peer counts, registration, the PDU session, N3 traffic and UE echo replies.</p>":""}
     ${trial.validate && ["pending","verifying"].includes(trial.stage)?"<p>After commit, the guest will request, probe and release one additional PDU session.</p>":""}
     ${check?`<h4>New PDU session · ${check.state}</h4><p>${check.detail}</p>${eventList(check.timeline)}`:""}
+    ${current && trial.stage==="pending" && !review?hint("No repair recommendation. Review the evidence and wait for all preflight checks to pass."):""}
     ${review?`<p>The guest will undo the repair after 35 seconds unless two fresh health checks pass and the controller commits it.</p>
        <p>Review in a local terminal before ${time(trial.changed+55)}. The command prints the approval and rejection options if the checks pass.</p>
        <code>python3 -m core_agent.repair --scope ${trial.scope}</code>`:""}
@@ -325,6 +328,46 @@ function forecastDetails(f){
     ${hint("This projection assumes steady demand. Check the traffic generator and N3 counters. A warning cannot start a repair or open an incident.")}
     ${!live()?`<div class="dialog-buttons">${button("advance","Simulate traffic loss","","button primary")}</div>`:""}`
 }
+const awaitingEvidence=()=>!live() && scenario==="investigate" && step===0
+const causeLabel=r=>r.leading ? r.candidates[0].level==="observed"?"Observed":"Supported":"Unresolved"
+const collectButton=()=>button("collect","Review next observation","","button primary")
+
+function causeDetails(e){
+  if(!e?.root_cause)return ["Root-cause investigation",empty("No saved investigation for this incident.")]
+  const r=e.root_cause
+  const available=r.checks.filter(c=>c.value!=null).length
+  const suggestion=!e.resolved && data.recommendation?.id===e.repair?.id && data.recommendation
+  const finding=e.follow_up || e.diagnosis
+  return ["Root-cause investigation",`
+    <div class="inline"><span class="tag">${live()?"Prometheus":"Simulation"}</span>${when(r.observed)} · ${e.title}</div>
+    <div class="case-grid">
+      <section>
+        <h4>Ranked explanations</h4>
+        ${"initial_leading" in r && r.initial_leading!==r.leading?`<div class="inline revision">Initial assessment · ${r.initial_leading || "Unresolved"}</div>`:""}
+        ${r.leading?"":hint("Cause unresolved. No single explanation has enough evidence.")}
+        <div class="rankings">${r.candidates.map((c,i)=>`
+          <article class="hypothesis ${i===0 && r.leading?"leader":""}">
+            <div><strong>${c.title}</strong><span class="tag ${c.level}">${c.level}</span></div>
+            ${c.support.map(note=>`<p class="reason pro">${icon("check",15)}<span><b>Supports</b> · ${note}</span></p>`).join("")}
+            ${c.against.map(note=>`<p class="reason">${icon("warn",15)}<span><b>Against</b> · ${note}</span></p>`).join("")}
+            ${c.support.length+c.against.length?"":`<p>No direct evidence. ${c.check}</p>`}
+          </article>`).join("")}</div>
+      </section>
+      <section>
+        <h4>Follow-up checks · ${available} of ${r.checks.length}</h4>
+        ${r.attempts?`<dl class="extra-checks">${r.checks.map(c=>`<div><dt>${c.label}${c.time?`<small>${time(c.time)}</small>`:""}</dt>
+          <dd>${c.value==null?"Unavailable":num(c.value)}</dd></div>`).join("")}</dl>
+          ${available<r.checks.length?"<p>Missing readings carry no weight.</p>":""}`:"<p>This replay uses only the initial metrics and classified events.</p>"}
+        ${e.follow_up?`<p>Additional log evidence arrived at ${time(e.updated)}. It predates the failed measurement.</p>`:""}
+        <h4>Next check</h4>${hint(r.next_check)}
+        ${suggestion?`<h4>For local approval</h4><p>${suggestion.action}. ${suggestion.verification}</p>`:""}
+        ${awaitingEvidence()?`<div class="dialog-buttons">${collectButton()}</div>`:""}
+        ${finding?.timeline?.length?`<h4>Relevant events</h4>${eventList(finding.timeline)}`:""}
+      </section>
+    </div>
+    ${sourceLinks(e)}
+    <div class="dialog-buttons">${button("incident","Review incident",incidentKey(e))}${button("guide","Open runbook",e.id)}</div>`]
+}
 function investigation(e){
   if(!e) return ["History",empty("This incident is no longer in recent history.")]
   const score=e.resolved?2:data.active[e.id]
@@ -337,6 +380,10 @@ function investigation(e){
   return [e.title,`
     <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${when(e.opened)}</div>
     <p>${e.meaning}</p>
+    ${e.root_cause?`<button class="cause-summary" data-action="causes" data-id="${incidentKey(e)}">
+      <span>${icon("search",16)} Root-cause investigation · ${causeLabel(e.root_cause)}</span>
+      <strong>${e.root_cause.leading || "More evidence needed"}</strong>
+      <span>Compare ${e.root_cause.candidates.length} explanations ${icon("right",15)}</span></button>`:""}
     ${e.warning?`<p>An early warning flagged falling N3 ${e.warning.direction} ${e.lead_seconds} seconds before detection. The rate had fallen ${e.warning.drop}% to ${num(e.warning.current)} packets/s.</p>`:""}
     ${prior && !e.resolved?`<p>${prior.count} previous ${prior.count===1?"recovery":"recoveries"} · Median duration ${num(prior.median_seconds)} seconds</p>`:""}
     ${past?`<section class="finding"><h4>Previous ${scope.toUpperCase()} repairs</h4><p>${past.advice}</p>
@@ -360,11 +407,12 @@ function investigation(e){
     ${sourceLinks(e)}
     <div class="dialog-buttons">
       ${button("guide","Full runbook",e.id)}
-      ${!live()&&!e.resolved ? button("recover",score?"Confirm next sample":"Simulate recovery","","button primary"):""}
+      ${!live()&&!e.resolved ? awaitingEvidence()?collectButton():button("recover",score?"Confirm next sample":"Simulate recovery","","button primary"):""}
     </div>`]
 }
 
 function detail(type,id) {
+  if(type==="causes")return causeDetails(byKey(id))
   if(type==="forecast")return ["N3 early warning",forecastDetails(data.forecast)]
   if(type==="outcome")return [id.toUpperCase()+" repair outcomes",outcome(id)]
   if(type==="history")return ["Recovery durations",`
@@ -442,6 +490,9 @@ function detail(type,id) {
     <p>Live monitoring uses the Prometheus endpoint configured on the dashboard server. The agent has read-only access.</p>`]
   if(type==="simulate")return ["Simulate a fault",`
     <p>Choose an isolated replay. The live lab is unaffected.</p>
+    <h4>Root-cause investigation</h4>
+    <div class="choices"><button data-action="scenario" data-id="investigate"><span class="tag">N6</span>
+      <span>Investigate a failed UE echo<small>Compare explanations as more evidence arrives.</small></span>${icon("chevron")}</button></div>
     <h4>Early warning</h4>
     <div class="choices"><button data-action="scenario" data-id="decline"><span class="tag">N3</span>Declining traffic before a fault ${icon("chevron")}</button></div>
     <h4>Concurrent faults</h4>
@@ -465,6 +516,7 @@ function openDialog(type,id){
   const [title,html]=detail(type,id)
   const modal=el("dialog")
   modal.classList.toggle("wide",type==="expand")
+  modal.classList.toggle("case-view",type==="causes")
   el("dialog-title").textContent=title
   el("body").innerHTML=html
   if(!modal.open) modal.showModal()
@@ -536,7 +588,7 @@ function render(){
   el("repair").hidden=!trial
   el("repair").innerHTML=trial?`<button data-action="repair">
     ${icon("settings",18)}<b>${trial.scope.toUpperCase()} repair</b><span>${repairStages[trial.stage][0]}${data.session_check?" · New PDU session "+data.session_check.state:""}</span>
-    <strong>${trial.stage==="pending"?"Review plan":"View details"}</strong>${icon("right",16)}</button>`:""
+    <strong>${data.recommendation?"Review plan":"View details"}</strong>${icon("right",16)}</button>`:""
   el("timeline").innerHTML=`${icon("clock",17)}<b>${live()?"Event timeline":"Simulated timeline"}</b>
     <span class="tag">${events.length}</span>
     <span>${newest?`${time(newest.time)} · ${newest.source} · ${newest.message}`:"No events available"}</span>
@@ -545,7 +597,7 @@ function render(){
   el("recent").innerHTML=incidentTable(data.incidents.slice(0,4),true)
   results()
   analysis(unavailable)
-  if(dialog && ["incident","metric","expand","node","alerts","timeline","repair","pfcp","history","outcome","forecast"].includes(dialog.type)){
+  if(dialog && ["incident","causes","metric","expand","node","alerts","timeline","repair","pfcp","history","outcome","forecast"].includes(dialog.type)){
     const pos=el("dialog").scrollTop
     openDialog(dialog.type,dialog.id)
     el("dialog").scrollTop=pos
@@ -604,6 +656,7 @@ document.addEventListener("click",async event=>{
     await load("demo",id)
     if(!offline){
       if(data.forecast)openDialog("forecast")
+      else if(awaitingEvidence())openDialog("causes",incidentKey(data.incidents[0]))
       else openDialog("incident",incidentKey(data.incidents[0]))
     }
     return
@@ -615,7 +668,13 @@ document.addEventListener("click",async event=>{
     openDialog("incident",incidentKey(data.incidents[0]))
     return
   }
-  if(action==="recover" && !live() && step<frames.length-1){
+  if(action==="collect" && awaitingEvidence()){
+    data=frames[++step]
+    render()
+    openDialog("causes",incidentKey(data.incidents[0]))
+    return
+  }
+  if(action==="recover" && !live() && !awaitingEvidence() && step<frames.length-1){
     data=frames[++step]
     render()
     const btn=el("body").querySelector('[data-action="recover"]')

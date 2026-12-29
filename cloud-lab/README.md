@@ -26,6 +26,9 @@ opening and recovery evidence. The [local history](../core_agent/README.md#incid
 retains open incidents and the latest 64 recoveries. After a dashboard
 restart, each open incident needs two fresh passing measurements.
 Demo simulations run separately and never write to the live history.
+Open an incident and choose **Root-cause investigation** for the ranked
+explanations and [follow-up readings](../core_agent/README.md#root-cause-investigation).
+Older records created before this feature keep their original evidence.
 
 The script runs `docker compose -f cloud-lab/compose.yaml up -d --build`,
 then waits up to 180 seconds for two complete observations. Both must follow
@@ -115,7 +118,10 @@ After 12 successful pings, the private data host ignores echo requests for
 **UE to N6 echo test failed**, then **Verifying** and **Recovered**. Open
 the incident and check that the N6 host disabled replies before the probe
 failed. The explanation should identify the lab drill when both events
-were available at detection. The timer
+were available at detection or classified in time for the follow-up.
+Compare the SMF PFCP session count with UPF sessions and QoS flows.
+These three aggregates can stay positive throughout a failed echo.
+The timer
 in the test fixture restores replies. The agent observes the result and
 never changes network configuration. The drill repeats on each boot of
 that container. Return to normal operation by running

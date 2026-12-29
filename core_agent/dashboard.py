@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .evidence import reader
 from .history import History
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
@@ -58,6 +59,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    if fault == "investigate":
+        return investigation_replay(now)
     if fault == "decline":
         return decline_replay(now)
     paired = fault in ("n4_session", "n4_echo")
@@ -101,6 +104,29 @@ def replay(fault, now):
     return [current, frame(-1, now + 320), frame(-1, now + 330)]
 
 
+def investigation_replay(now):
+    """Classified N6 evidence arrives one poll after an ambiguous echo loss."""
+    fixtures = {"smf_state": 1, "upf_state": 1, "flows": 1}
+
+    def collect(plan):
+        return {(key, bound): (fixtures[key], bound - 2) for key, bound in plan}
+
+    history = History(Monitor(cloud_lab=True), collect=collect)
+    frames = []
+    for index in range(4):
+        stamp = now + index * 5
+        values = dict(amf=1, smf=1, upf=1, pcf=1, registered=1, sessions=1,
+                      rejects_5m=0, n3_in_pps=0.5, n3_out_pps=0.4, smf_peers=1, upf_peers=1,
+                      n6_success=int(index >= 2))
+        events = {"registered": now-74, "pdu_active": now-62, "probe_lost": now-3}
+        if index:
+            events["echo_disabled"] = now-8
+        if index >= 2:
+            events.update(echo_enabled=now+8, probe_ok=stamp)
+        frames.append(history.observe(Snapshot(values, dict.fromkeys(values, stamp), events), stamp))
+    return frames
+
+
 def decline_replay(now):
     """An explicit warning phase precedes a synthetic one-way traffic fault."""
     history = History(Monitor(expect_data=True))
@@ -116,9 +142,9 @@ def decline_replay(now):
 
 
 class Live:
-    def __init__(self, url, monitor, interval, directory=None):
+    def __init__(self, url, monitor, interval, directory=None, collect=None):
         self.url = url
-        self.history = History.persistent(monitor, url, directory)
+        self.history = History.persistent(monitor, url, directory, collect=collect)
         self.interval = interval
         self.latest = None
 
@@ -164,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif target.path == "/api/demo":
             fault = parse_qs(target.query).get("fault", ["authentication"])[0]
-            if fault not in FAULTS and fault not in MULTIPLE and fault != "decline":
+            if fault not in FAULTS and fault not in MULTIPLE and fault not in ("decline", "investigate"):
                 return self.respond(400, "text/plain", b"Unknown demo scenario")
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":
@@ -196,7 +222,8 @@ def main():
         parser.error("Invalid local model port")
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
-        server.live = Live(args.prometheus, monitor, args.interval, None if args.no_history else args.history_dir)
+        server.live = Live(args.prometheus, monitor, args.interval, None if args.no_history else args.history_dir,
+                           collect=reader(args.prometheus))
         threading.Thread(target=server.live.run, daemon=True).start()
         print(f"CoreScope listening on {args.host}:{args.port}", flush=True)
         server.serve_forever()

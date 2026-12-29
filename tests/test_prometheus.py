@@ -11,6 +11,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from core_agent.evidence import METRICS, reader
 from core_agent.monitor import Monitor
 from core_agent.telemetry import TelemetryError, poll
 
@@ -24,17 +25,26 @@ class Targets(BaseHTTPRequestHandler):
         bodies = {
             "/amf": (
                 f'fivegs_amffunction_rm_registeredsubnbr{{plmnid="test"}} {count}\n'
+                f'ran_ue {count}\n'
+                'gnb 1\n'
+                'fivegs_amffunction_amf_authreq 4\n'
                 'fivegs_amffunction_rm_reginitreq 4\n'
                 'fivegs_amffunction_rm_reginitsucc 4\n'
                 'fivegs_amffunction_amf_authreject 0\n'
             ),
             "/smf": (
                 'pfcp_peers_active 1\n'
+                'pfcp_sessions_active 4\n'
+                'process_start_time_seconds 10\n'
+                'fivegs_smffunction_sm_pdusessioncreationsucc 4\n'
                 'fivegs_smffunction_sm_sessionnbr 4\n'
                 'fivegs_smffunction_sm_pdusessioncreationreq 4\n'
             ),
             "/upf": (
                 'pfcp_peers_active 1\n'
+                'process_start_time_seconds 12\n'
+                'fivegs_upffunction_upf_sessionnbr 4\n'
+                'fivegs_upffunction_upf_qosflows 6\n'
                 f'fivegs_ep_n3_gtp_indatapktn3upf {time.monotonic():.3f}\n'
                 f'fivegs_ep_n3_gtp_outdatapktn3upf {time.monotonic():.3f}\n'
             ),
@@ -94,11 +104,14 @@ class PrometheusIntegration(unittest.TestCase):
                     time.sleep(0.1)
                     self.assertIsNone(process.poll(), "Prometheus stopped early")
                     try:
-                        report = agent.observe(poll("http://" + address))
+                        snapshot = poll("http://" + address)
+                        report = agent.observe(snapshot)
                     except TelemetryError:
                         continue
                     events.extend((e["id"], e["event"]) for e in report["events"])
                     if "registration" in report["active"]:
+                        if targets.registered == 0:
+                            opening = snapshot.stamps["registered"]
                         targets.registered = 4
                     if events and report["status"] == "clear":
                         break
@@ -106,6 +119,16 @@ class PrometheusIntegration(unittest.TestCase):
                 self.assertEqual(report["status"], "clear")
                 self.assertGreater(report["metrics"]["n3_out_pps"], 0)
                 self.assertNotIn("n6_success", report["metrics"])
+
+                # Re-query after recovery. Both the original and current
+                # measurements must remain distinct in a single batch.
+                bound = snapshot.stamps["registered"]
+                plan = [(key, snapshot.stamps[nf]) for key, (nf, *_) in METRICS.items()]
+                results = reader("http://" + address)(plan + [("ran_ues", opening)])
+                self.assertEqual(len(results), len(plan)+1)
+                self.assertEqual(results["ran_ues", opening], (0, opening))
+                self.assertEqual(results["ran_ues", bound], (4, bound))
+                self.assertEqual(results["flows", snapshot.stamps["upf"]][0], 6)
 
                 # A new scrape of an unchanged probe file must preserve its
                 # original measurement time, including for the N3 counters.

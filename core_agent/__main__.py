@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .evidence import reader
 from .history import History
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
@@ -61,6 +62,22 @@ def display(report, as_json):
     memory = report.get("memory", {})
     if memory.get("storage") in ("unavailable", "write_failed"):
         print("  Local incident history unavailable. Monitoring continues in memory.")
+    for name in report.get("updated_causes", []):
+        result = report["root_causes"][name]
+        print(f"  Investigation · {name} · {result['leading'] or 'Cause unresolved'}")
+        for candidate in result["candidates"]:
+            print(f"    {candidate['level'].capitalize()} · {candidate['title']}")
+            for reason in candidate["support"]:
+                print("      Supports · " + reason)
+            for reason in candidate["against"]:
+                print("      Against · " + reason)
+        for check in result["checks"]:
+            value = check["value"]
+            print("    " + check["label"] + " · " + ("Unavailable" if value is None else f"{value:g}"))
+        print("    Next check · " + result["next_check"])
+    if suggestion := report.get("recommendation"):
+        print("  For local operator review only · " + suggestion["action"])
+        print("    " + suggestion["verification"])
     for group in report.get("investigations", []):
         names = ", ".join([group["lead"], *group["related"]])
         print(f"  {names} · {group['level']}. {group['reason']}")
@@ -112,8 +129,12 @@ def main():
         parser.error("Cloud lab checks require --once or --watch")
     if args.demo:
         monitor = Monitor(expect_data=True, ai_port=args.ai_port)
+        history = History(monitor)
+        stamp = 0
         for label, snapshot in demo():
-            display({"time": label, **monitor.observe(snapshot)}, args.json)
+            stamp = max(snapshot.stamps.values(), default=stamp + 1)
+            history.observe(snapshot, stamp)
+            display({"time": label, **history.report}, args.json)
         return 0
     if (args.expect_data or args.cloud_lab) and not args.min_ues:
         parser.error("A data test requires at least one expected UE")
@@ -122,8 +143,8 @@ def main():
         parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
 
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
-    if args.watch:
-        history = History.persistent(monitor, args.prometheus, None if args.no_history else args.history_dir, "watch")
+    directory = args.history_dir if args.watch and not args.no_history else None
+    history = History.persistent(monitor, args.prometheus, directory, "watch", reader(args.prometheus))
     while True:
         report = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         try:
@@ -131,11 +152,8 @@ def main():
         except TelemetryError as exc:
             report["error"] = str(exc)
             snapshot = Snapshot({}, {})
-        if args.watch:
-            history.observe(snapshot, int(time.time()))
-            report.update(history.report)
-        else:
-            report.update(monitor.observe(snapshot))
+        history.observe(snapshot, int(time.time()))
+        report.update(history.report)
         display(report, args.json)
         if args.once:
             if report["status"] == "clear" and report.get("session_check"):

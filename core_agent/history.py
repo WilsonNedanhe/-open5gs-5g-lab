@@ -3,22 +3,21 @@
 import os
 import time
 from collections import deque
-from dataclasses import replace
 from pathlib import Path
 
-from .diagnosis import diagnose
+from .investigation import Investigator
 from .memory import Checkpoint, lessons
 
 
 class History:
     """One observer per source. Browser visits must never count as scrapes."""
 
-    def __init__(self, monitor, checkpoint=None, audit=None):
+    def __init__(self, monitor, checkpoint=None, audit=None, collect=None):
         self.monitor = monitor
         self.series = deque(maxlen=36)
         self.opened = {}
         self.resolved = deque(maxlen=64)
-        self.n4_opening = None
+        self.investigator = Investigator(collect)
         self.checkpoint = checkpoint
         self.audit = audit
         self.report = None
@@ -26,45 +25,29 @@ class History:
             checkpoint.restore(self, time.time())
 
     @classmethod
-    def persistent(cls, monitor, url, directory, reader="dashboard"):
+    def persistent(cls, monitor, url, directory, reader="dashboard", collect=None):
         if directory is None:
-            return cls(monitor)
+            return cls(monitor, collect=collect)
         port = os.getenv("LAB_PROM_PORT", "9090")
         local = url.rstrip("/") in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
         audit = Path(directory) / "repairs.jsonl" if monitor.cloud_lab and local else None
-        return cls(monitor, Checkpoint(directory, url, monitor, reader), audit)
-
-    def _late_pfcp_logs(self, snapshot, stamp):
-        # The guest log exporter and the two NF endpoints scrape independently.
-        # Keep the original finding and correlate only messages already present
-        # at the time of the failed gauge measurement.
-        incident = self.opened.get("association")
-        if not incident or stamp - incident["opened"] > 30:
-            self.n4_opening = None
-            return
-        finding = diagnose("association", replace(self.n4_opening, log_times=snapshot.log_times))
-        prior = incident.get("follow_up") or incident.get("diagnosis")
-        if not finding or finding["level"] == "inconclusive" or finding == prior:
-            return
-        self.opened["association"] = {**incident, "follow_up": finding, "updated": stamp}
-        if finding["level"] == "observed":
-            self.n4_opening = None
+        return cls(monitor, Checkpoint(directory, url, monitor, reader), audit, collect)
 
     def observe(self, snapshot, stamp):
         self.report = report = self.monitor.observe(snapshot)
-        if self.n4_opening:
-            self._late_pfcp_logs(snapshot, stamp)
         for event in report["events"]:
             name = event["id"]
             if event["event"] == "opened":
                 self.opened[name] = {**event, "opened": stamp}
-                if name == "association" and event.get("diagnosis", {}).get("level") != "observed":
-                    self.n4_opening = snapshot
                 if snapshot.trial and name == snapshot.trial.incident:
                     self.opened[name]["repair"] = report["repair"]
-            else:
-                if name == "association":
-                    self.n4_opening = None
+        # Delayed evidence can arrive on the second passing poll. Include
+        # it in the saved investigation before archiving a recovery.
+        self.investigator.update(self.opened, snapshot, report, stamp)
+        for event in report["events"]:
+            if event["event"] == "recovered":
+                name = event["id"]
+                self.investigator.pending.pop(name, None)
                 self.resolved.appendleft({
                     **self.opened.pop(name), "resolved": stamp,
                     "after": event["evidence"], "confirmed_at": event["confirmed_at"],
@@ -96,6 +79,7 @@ class History:
             "incidents": incidents + list(self.resolved),
             "timeline": report["timeline"],
             "repair": trial,
+            "recommendation": report["recommendation"],
             "session_check": report["session_check"],
             "investigations": report["investigations"],
             "forecast": report["forecast"], "memory": report["memory"],

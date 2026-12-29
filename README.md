@@ -49,6 +49,13 @@ For an operator-approved, reversible change in the disposable guest, see
 the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard
 deployment stays read-only.
 
+To see how CoreScope [investigates a fault](core_agent/README.md#root-cause-investigation),
+choose **Demo lab → Simulate fault → Investigate a failed UE echo**.
+Compare the possible causes, then choose **Review next observation**.
+The agent uses a delayed host event to explain why the echo failed even
+though both peers still had session state. Select **Review incident** to
+step through the two independent recovery checks.
+
 Choose **Demo lab → Simulate fault → Concurrent faults** to compare a
 possible shared cause with separate failures. The agent checks event order
 and tracks recovery for every incident. The [new-session exercise](cloud-lab/REPAIR.md#verify-a-new-session-after-n4-repair)

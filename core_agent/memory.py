@@ -9,6 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 from statistics import median
 
+from .evidence import PLANS
 from .labcheck import REQUIRED
 from .monitor import Incident
 from .runbooks import GUIDES
@@ -57,6 +58,25 @@ def _restore(item, resolved):
         group = item["investigation"]
         if not all(k in GUIDES for k in [group["lead"], *group["related"]]):
             raise ValueError("Invalid investigation")
+    if "root_cause" in item:
+        result = item["root_cause"]
+        if (not isinstance(result["candidates"], list) or not 2 <= len(result["candidates"]) <= 5
+                or not isinstance(result["checks"], list) or len(result["checks"]) != len(PLANS[name])
+                or type(result["observed"]) not in (int, float) or type(result["updated"]) is not int
+                or result["leading"] not in (None, result["candidates"][0]["title"])
+                or not isinstance(result["next_check"], str)
+                or result["attempts"] not in (0, 1, 2)):
+            raise ValueError("Invalid root-cause investigation")
+        for candidate in result["candidates"]:
+            if (candidate["level"] not in ("observed", "supported", "mixed", "possible", "weakened")
+                    or not isinstance(candidate["support"], list) or not isinstance(candidate["against"], list)
+                    or not isinstance(candidate["title"], str) or not isinstance(candidate["check"], str)):
+                raise ValueError("Invalid candidate")
+        for check in result["checks"]:
+            if not isinstance(check["label"], str) or (check["value"] is not None
+                    and (type(check["value"]) not in (float, int) or type(check["time"]) not in (float, int)
+                         or not 0 <= result["observed"] - check["time"] <= 30)):
+                raise ValueError("Invalid follow-up measurement")
     if "repair" in item:
         repair = item["repair"]
         if (repair["scope"] not in ("n4", "n6") or repair["stage"] not in STAGES

@@ -196,6 +196,57 @@ covers only enabled checks. The JSON fields `active`, `unknown` and `waiting`
 show confirmation counts, unavailable checks and unresolved authentication
 evidence respectively. Recovery events include the opening and current values.
 
+## Root-cause investigation
+
+When an incident opens, the dashboard, `--watch` and `--once` select a
+[set of checks](evidence.py) for that fault. Open **Incidents**, select a
+record, then choose **Root-cause investigation** to compare explanations,
+read the evidence on each side and inspect the next recommended check.
+The Open5GS references and recovery criteria stay with the incident.
+
+| Symptom | Additional measurements | Question to investigate |
+| --- | --- | --- |
+| Low registration or authentication rejects | Connected gNBs, RAN UE contexts and AMF authentication requests | Did the UE reach authentication, lose N2 access or stop requesting registration? |
+| No PDU session | SMF creation successes and PFCP session count, UPF sessions and QoS flows | Was a request rejected after N4 loss, or did session state diverge? |
+| N4 peer loss | SMF and UPF process start time changes and session state | Was a peer restarted, or did an isolation event precede heartbeat loss? |
+| Missing N3 packets or failed UE echo | SMF PFCP sessions, UPF sessions and QoS flows | Is forwarding state missing, is traffic one-way, or did the destination suppress replies? |
+| Failed metrics scrape | Changes in the target's scrape status over two minutes | Is availability intermittent, isolated to one target or shared across functions? |
+
+The [investigator](investigation.py) batches checks into one additional
+Prometheus instant query per poll when needed. Each expression uses the
+PromQL `@` modifier at the original failed measurement. Only aggregate
+values and sample times are accepted. Missing series, a failed request
+or a sample more than 30 seconds old leave a check unavailable. The request
+uses a one-second Prometheus timeout and a two-second HTTP timeout. The
+continuous observer can retry missing readings once within 30 seconds,
+on a newer failing observation. Browser refreshes never initiate queries.
+
+The ranking uses explicit rules. **Observed** requires the ordered evidence
+of an N4 or N6 lab exercise. **Supported** has evidence in favor. **Mixed**
+has evidence both for and against. **Possible** lacks direct evidence and
+**Weakened** has evidence against it. The lead stays unresolved on a tie
+or if no explanation reaches supported status. Aggregate counts cannot
+identify a subscriber, establish a particular tunnel's state or prove the
+cause of a rejection. The ranking provides diagnostic priorities only.
+
+A live repair suggestion requires a single pending, eligible exercise,
+a unique observed cause, complete follow-up readings and no competing
+supported or mixed explanation. The investigator shares the controller's
+[read-only preflight checks](preflight.py). Only the separate local
+controller can act after operator approval and a new preflight. Suggestions
+are excluded from history. Investigations never advance recovery counts.
+
+Live dashboard records carry `root_cause`. CLI JSON includes `root_causes`
+by incident name and `updated_causes` for each poll. Both expose a current
+`recommendation` when available. Restarting restores saved rankings and
+evidence. An interrupted collection window ends at restart.
+
+Try **Demo lab → Simulate fault → Investigate a failed UE echo** offline.
+The first frame has active session state and no clear cause. **Review next
+observation** reveals an earlier ICMP suppression event. **Review incident**
+opens the original failure, then **Simulate recovery** and **Confirm next
+sample** demonstrate independent verification.
+
 ## Event correlation
 
 In the cloud lab, select **Event timeline** below the topology for the latest
@@ -209,9 +260,10 @@ functions in the five minutes up to the fault measurement. The dashboard
 keeps this evidence with the incident even if the underlying timeline changes.
 Only the latest occurrence of each event type is available. Missing events
 can leave a cause unresolved. Events that arrive after detection do not
-rewrite opening evidence. For N4, the dashboard checks for delayed logs for
-30 seconds. It can add a separate `follow_up` finding for an event that occurred
-by the original gauge measurement. The original `diagnosis` stays in the API.
+rewrite opening evidence. For up to 30 seconds while the incident remains
+open, the investigator checks for delayed events that happened by the
+original measurement. These can update the ranking and add a separate
+`follow_up` finding. The original `diagnosis` stays in the API.
 
 | Finding | Evidence |
 | --- | --- |
