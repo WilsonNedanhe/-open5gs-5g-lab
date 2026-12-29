@@ -51,6 +51,7 @@ const nodeMetrics = {
   upf:["upf","n3_in_pps","n3_out_pps"],dn:["n3_in_pps","n3_out_pps"]
 }
 const time = seconds=> new Date(seconds*1000).toLocaleTimeString("en-GB",{hour12:false})
+const when = seconds=>new Date(seconds*1000).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"})
 const num = v => v==null ? "—" : v.toLocaleString("en-US",{maximumFractionDigits:2})
 const mobile = matchMedia("(max-width: 680px)")
 let config, data, frames, step=0, scenario="authentication", source="demo", filter="all"
@@ -77,7 +78,7 @@ const statuses=()=> {
 }
 const age = t => {
   const sec=data.time-t
-  return sec<60?"Just now":sec<3600?Math.floor(sec/60)+" min ago":time(t)
+  return sec<60?"Just now":sec<3600?Math.floor(sec/60)+" min ago":sec<86400?time(t):when(t).split(",")[0]
 }
 
 function value(point,id){
@@ -137,7 +138,7 @@ function incidentTable(items,recent=false) {
     ${items.map(e=>`<button class="row" data-action="incident" data-id="${incidentKey(e)}">
       <span class="incident-title">${e.resolved?icon("done"):icon("warn")}<span>${e.title}</span></span>
       <span><span class="tag">${nf(e.id).toUpperCase()}</span></span>
-      <span>${status(e)}</span><span class="timestamp" title="${time(e.opened)}">${age(e.opened)}</span>${icon("chevron",15)}
+      <span>${status(e)}</span><span class="timestamp" title="${when(e.opened)}">${age(e.opened)}</span>${icon("chevron",15)}
     </button>`).join("")}</div>`
 }
 const describe = e => {
@@ -155,10 +156,15 @@ const describe = e => {
 
 function analysis(unavailable) {
   const item=data.incidents[0]
+  const historical=live() && item?.resolved && data.time-item.resolved>300
   const groups=data.investigations
   let content, label=""
   if(unavailable){
     content="<h3>Awaiting telemetry</h3><p>Prometheus has no usable samples. Existing incidents stay open until fresh evidence returns.</p>"
+  }else if(data.forecast){
+    label="Early warning"
+    content=`<h3>Falling N3 ${data.forecast.direction}</h3><p>Traffic is still flowing. Check the offered load and the other end of the tunnel before treating the decline as a fault.</p>
+      ${button("forecast","Inspect trend","","text-link")}`
   }else if(groups.length){
     const count=groups.reduce((n,g)=>n+1+g.related.length,0)
     label="Correlation"
@@ -174,8 +180,9 @@ function analysis(unavailable) {
     const summary=cloud() && data.status==="clear" ?
       "The simulated UE reached 192.0.2.2 through its PDU session. The dedicated N3 link is carrying packets in both directions." :
       "The agent is watching for changes to the configured lab signals."
-    content=`<h3>${data.unknown.length?"Some checks are unavailable":item?"Recovery verified":"No active incidents"}</h3>
-      <p>${item?item.recovery:summary}</p>
+    content=`<h3>${data.unknown.length?"Some checks are unavailable":item && !historical?"Recovery verified":"No active incidents"}</h3>
+      <p>${item && !historical?item.recovery:summary}</p>
+      ${historical?`<p>Last verified recovery · ${item.title} · ${when(item.resolved)}</p>`:""}
       ${item?detailsLink(item):""}`
   }else{
     const finding=item.follow_up || item.diagnosis
@@ -183,7 +190,8 @@ function analysis(unavailable) {
     content=`<h3>${item.title}</h3><p>${describe(item)} ${finding?.explanation || item.first_check}</p>${detailsLink(item)}`
   }
   el("method").innerHTML=label?`<span class="tag">${label}</span>`:""
-  const verification=item && !unavailable && !groups.length && (!item.resolved || !data.session_check)
+  const verification=item && !historical && !unavailable && !groups.length && !data.forecast &&
+    (!item.resolved || !data.session_check)
     ? progress(item.resolved?2:data.active[item.id]) : ""
   el("analysis").innerHTML=content+verification
 }
@@ -263,15 +271,76 @@ function diagnosis(d){
     ${eventList(d.timeline)}
   </section>`
 }
+const storageNames={local:"Saved locally",memory:"In memory",unavailable:"History unavailable",write_failed:"Save failed"}
+function memoryPanel(){
+  const panel=el("memory"), m=data.memory
+  panel.hidden=!live() || !m
+  if(panel.hidden){panel.replaceChildren();return}
+  const entries=Object.entries(m.repairs || {})
+  panel.innerHTML=`<div class="section-title"><h2>${icon("clock")}Recovery history</h2>
+    <span class="tag">${storageNames[m.storage]}</span></div>
+    <div class="outcomes">
+      <button data-action="history"><span>Recovered incidents</span>
+        <strong>${m.recovered} ${icon("right",16)}</strong>
+        <small>${Object.keys(m.by_fault).length} fault type${Object.keys(m.by_fault).length===1?"":"s"} · View durations</small></button>
+      ${entries.map(([id,c])=>`<button data-action="outcome" data-id="${id}">
+        <span>${id.toUpperCase()} repairs</span><strong>${c.committed} of ${c.approved} committed ${icon("right",16)}</strong>
+        <svg viewBox="0 0 ${c.approved} 1" preserveAspectRatio="none" aria-hidden="true">
+          <rect width="${c.approved}" height="1" fill="#d7dbe9"/>
+          <rect width="${c.committed+c.rolled_back}" height="1" fill="#f5a028"/>
+          <rect width="${c.committed}" height="1" fill="#11b783"/>
+        </svg><small>${c.rolled_back} rolled back · ${c.unconfirmed} unconfirmed</small>
+      </button>`).join("")}
+    </div>
+    ${m.repairs===null?hint("The local controller audit could not be read."):""}
+    ${["unavailable","write_failed"].includes(m.storage)?hint("History could not be saved. Live monitoring continues in memory."):""}`
+}
+function outcome(id){
+  const c=data.memory.repairs?.[id]
+  if(!c)return empty("No previous approvals for this exercise")
+  const tests=c.passed+c.failed+c.incomplete
+  return `<p>Earlier local approvals for ${id==="n4"?"restoring the private PFCP path":"restoring private N6 echo replies"}.</p>
+    <dl><div><dt>Approved</dt><dd>${c.approved}</dd></div><div><dt>Commit confirmed</dt><dd>${c.committed}</dd></div>
+      <div><dt>Rollback confirmed</dt><dd>${c.rolled_back}</dd></div>
+      <div><dt>Unconfirmed</dt><dd>${c.unconfirmed}</dd></div></dl>
+    ${tests?`<h4>New PDU session checks</h4>
+      <p>${c.passed} verified · ${c.failed} failed · ${c.incomplete} unconfirmed</p>`:""}
+    ${hint(c.advice)}
+    <p>Counts cover the latest 100 local approvals available across both drills, excluding the current trial. Development tests are included. These counts do not estimate production reliability.</p>`
+}
+function forecastDetails(f){
+  if(!f)return empty("The trend no longer meets the early warning criteria.")
+  const peak=Math.max(...f.samples,...f.opposite)
+  const points=values=>values.map((n,i)=>`${8+i*36},${135-120*n/peak}`).join(" ")
+  return `<div class="inline"><span class="tag">${live()?"Live":"Simulation"}</span> ${when(f.observed)}</div>
+    <h4>N3 ${f.direction} is down ${f.drop}%</h4>
+    <p>The rate fell from a median of ${num(f.baseline)} to ${num(f.current)} packets/s. If the recent slope holds, it could reach zero in about ${f.seconds} seconds.</p>
+    <div class="trend"><svg viewBox="0 0 412 145" aria-label="Twelve consecutive N3 measurements">
+      <path d="M8 15H404 M8 75H404 M8 135H404" stroke="#dedfec" fill="none"/>
+      <path d="M278 6V135" stroke="#a9adc5" stroke-dasharray="4 4"/>
+      <polyline fill="none" stroke="#10a584" stroke-width="3" points="${points(f.opposite)}"/>
+      <polyline fill="none" stroke="#6845ed" stroke-width="3" points="${points(f.samples)}"/>
+    </svg><div class="axis"><span>8 baseline samples</span><span>4 recent samples</span></div>
+    <div class="inline"><i class="dot falling"></i>N3 ${f.direction}<i class="dot healthy"></i>Opposite direction</div></div>
+    ${hint("This projection assumes steady demand. Check the traffic generator and N3 counters. A warning cannot start a repair or open an incident.")}
+    ${!live()?`<div class="dialog-buttons">${button("advance","Simulate traffic loss","","button primary")}</div>`:""}`
+}
 function investigation(e){
   if(!e) return ["History",empty("This incident is no longer in recent history.")]
   const score=e.resolved?2:data.active[e.id]
   const blocked=!e.resolved && data.unknown.includes(e.id)
   const group=e.investigation
+  const prior=live() && data.memory?.by_fault[e.id]
+  const scope={association:"n4",reachability:"n6"}[e.id]
+  const past=live() && data.memory?.repairs?.[scope]
   const method={local_model:"Local AI",authentication_evidence:"Authentication evidence",session_evidence:"Session evidence",runbook:"Runbook",runbook_fallback:"Runbook fallback"}[e.prioritized_by]
   return [e.title,`
-    <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${time(e.opened)}</div>
+    <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${when(e.opened)}</div>
     <p>${e.meaning}</p>
+    ${e.warning?`<p>An early warning flagged falling N3 ${e.warning.direction} ${e.lead_seconds} seconds before detection. The rate had fallen ${e.warning.drop}% to ${num(e.warning.current)} packets/s.</p>`:""}
+    ${prior && !e.resolved?`<p>${prior.count} previous ${prior.count===1?"recovery":"recoveries"} · Median duration ${num(prior.median_seconds)} seconds</p>`:""}
+    ${past?`<section class="finding"><h4>Previous ${scope.toUpperCase()} repairs</h4><p>${past.advice}</p>
+      ${button("outcome","View outcomes",scope,"text-link")}</section>`:""}
     ${repairDetails(e.repair,false,e.session_check)}
     ${group?`<section class="finding">
       <h4>${group.related.length?"Possible shared cause":"Separate investigation"} <span class="tag">${diagnosisLevel(group)}</span></h4>
@@ -286,7 +355,7 @@ function investigation(e){
     <h4>First check · ${method}</h4>${hint(e.first_check)}
     ${progress(score)}
     <p>${e.recovery}</p>
-    ${e.resolved?`<h4>Verified at ${time(e.resolved)}</h4>${evidence(e.after)}`:
+    ${e.resolved?`<h4>Verified ${when(e.resolved)}</h4>${evidence(e.after)}`:
       `<p>${blocked?"Waiting for fresh telemetry.":score?"One fresh observation passed. Waiting for a second.":"Two consecutive fresh observations must pass."}</p>`}
     ${sourceLinks(e)}
     <div class="dialog-buttons">
@@ -296,6 +365,12 @@ function investigation(e){
 }
 
 function detail(type,id) {
+  if(type==="forecast")return ["N3 early warning",forecastDetails(data.forecast)]
+  if(type==="outcome")return [id.toUpperCase()+" repair outcomes",outcome(id)]
+  if(type==="history")return ["Recovery durations",`
+    <p>Median time from detection to verified recovery, including any monitoring gaps. The latest 64 resolved incidents are retained per source and workload.</p>
+    <dl>${Object.entries(data.memory.by_fault).map(([key,v])=>`<div><dt>${titleOf(key)} × ${v.count}</dt><dd>${num(v.median_seconds)} s</dd></div>`).join("")}</dl>
+    ${data.memory.recovered?"":empty("No confirmed recoveries yet")}`]
   if(type==="pfcp"){
     const [state,message]=association()
     const m=metrics(), related=data.incidents.filter(e=>e.id==="association")
@@ -361,11 +436,14 @@ function detail(type,id) {
       ["UE to N6 probe",cloud()?"Enabled":"Disabled"],
       ["Triage",live()&&config.model?"Local model with fallback":"Open5GS runbooks"],
       ["Recovery confirmation","2 fresh observations"],
+      ["Incident history",live()?storageNames[data.memory?.storage]:"Isolated replay"],
     ].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
     <h4>Data source</h4>${sourceChoices()}
     <p>Live monitoring uses the Prometheus endpoint configured on the dashboard server. The agent has read-only access.</p>`]
   if(type==="simulate")return ["Simulate a fault",`
     <p>Choose an isolated replay. The live lab is unaffected.</p>
+    <h4>Early warning</h4>
+    <div class="choices"><button data-action="scenario" data-id="decline"><span class="tag">N3</span>Declining traffic before a fault ${icon("chevron")}</button></div>
     <h4>Concurrent faults</h4>
     <div class="choices">${Object.entries(config.multiple).map(([key,name])=>`
       <button data-action="scenario" data-id="${key}"><span class="tag">2 faults</span>
@@ -446,6 +524,10 @@ function render(){
     "No live metrics available. Check the server’s Prometheus connection and scrape targets. Retrying automatically.":
     "Some checks are unavailable · "+data.unknown.map(id=>id.length===3?id.toUpperCase():id).join(", ")
   cards()
+  memoryPanel()
+  const warning=data.forecast
+  el("forecast").hidden=!warning
+  el("forecast").innerHTML=warning?`${icon("warn",18)}<b>Early warning</b><span>N3 ${warning.direction} down ${warning.drop}% · Traffic still flowing</span><strong>Inspect trend</strong>${icon("right",16)}`:""
   el("map").innerHTML=topology(statuses(),mobile.matches)
   const events=data.timeline || []
   const newest=events.at(-1)
@@ -463,7 +545,7 @@ function render(){
   el("recent").innerHTML=incidentTable(data.incidents.slice(0,4),true)
   results()
   analysis(unavailable)
-  if(dialog && ["incident","metric","expand","node","alerts","timeline","repair","pfcp"].includes(dialog.type)){
+  if(dialog && ["incident","metric","expand","node","alerts","timeline","repair","pfcp","history","outcome","forecast"].includes(dialog.type)){
     const pos=el("dialog").scrollTop
     openDialog(dialog.type,dialog.id)
     el("dialog").scrollTop=pos
@@ -520,10 +602,20 @@ document.addEventListener("click",async event=>{
     filter="all";el("query").value=""
     location.hash="overview"
     await load("demo",id)
-    if(!offline)openDialog("incident",incidentKey(data.incidents[0]))
+    if(!offline){
+      if(data.forecast)openDialog("forecast")
+      else openDialog("incident",incidentKey(data.incidents[0]))
+    }
     return
   }
-  if(action==="recover" && !live() && step<2){
+  if(action==="advance" && !live() && data.forecast){
+    closeDialog()
+    data=frames[++step]
+    render()
+    openDialog("incident",incidentKey(data.incidents[0]))
+    return
+  }
+  if(action==="recover" && !live() && step<frames.length-1){
     data=frames[++step]
     render()
     const btn=el("body").querySelector('[data-action="recover"]')

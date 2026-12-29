@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field
 
 from .correlation import correlate
 from .diagnosis import diagnose, timeline
+from .forecast import TrafficTrend
 from .model import prioritize
 from .runbooks import FUNCTIONS, GUIDES
 from .session_check import session_check
@@ -43,6 +44,7 @@ class Monitor:
         self.expect_data = expect_data or cloud_lab
         self.ai_port = ai_port
         self.active: dict[str, Incident] = {}
+        self.trend = TrafficTrend()
 
     def _checks(self, values):
         """Yield (incident name, status, evidence keys). A blocked check cannot clear."""
@@ -190,8 +192,16 @@ class Monitor:
                 })
                 del self.active[name]
 
+        # Forecasting never participates in fault, recovery or approval decisions.
+        usable = (self.expect_data and not unknown and not waiting
+                  and not (snapshot.trial and snapshot.trial.stage in ("pending", "verifying")))
+        if usable and faults == ["traffic"]:
+            for event in events:
+                if event["id"] == "traffic" and event["event"] == "opened":
+                    event.update(self.trend.preceding_warning(snapshot) or {})
         return {
             "status": "incident" if self.active else "unknown" if unknown else "clear",
+            "forecast": self.trend.observe(snapshot, usable and not self.active),
             "active": {name: i.confirmations for name, i in self.active.items()},
             "unknown": unknown,
             "waiting": waiting,

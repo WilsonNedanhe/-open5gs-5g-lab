@@ -5,13 +5,13 @@ import json
 import os
 import threading
 import time
-from collections import deque
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .diagnosis import diagnose
+from .history import History
+from .memory import DEFAULT_DIR
 from .monitor import Monitor
 from .runbooks import GUIDES
 from .telemetry import Snapshot, TelemetryError, poll
@@ -26,82 +26,6 @@ ASSETS = {
     "/inter.woff2": ("inter.woff2", "font/woff2"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
 }
-
-
-class History:
-    """One observer per source. Browser visits must never count as scrapes."""
-
-    def __init__(self, monitor):
-        self.monitor = monitor
-        self.series = deque(maxlen=36)
-        self.opened = {}
-        self.resolved = deque(maxlen=64)
-        self.n4_opening = None
-
-    def _late_pfcp_logs(self, snapshot, stamp):
-        # The guest log exporter and the two NF endpoints scrape independently.
-        # Keep the original finding and correlate only messages already present
-        # at the time of the failed gauge measurement.
-        incident = self.opened.get("association")
-        if not incident or stamp - incident["opened"] > 30:
-            self.n4_opening = None
-            return
-        finding = diagnose("association", replace(self.n4_opening, log_times=snapshot.log_times))
-        prior = incident.get("follow_up") or incident.get("diagnosis")
-        if not finding or finding["level"] == "inconclusive" or finding == prior:
-            return
-        self.opened["association"] = {**incident, "follow_up": finding, "updated": stamp}
-        if finding["level"] == "observed":
-            self.n4_opening = None
-
-    def observe(self, snapshot, stamp):
-        report = self.monitor.observe(snapshot)
-        if self.n4_opening:
-            self._late_pfcp_logs(snapshot, stamp)
-        for event in report["events"]:
-            name = event["id"]
-            if event["event"] == "opened":
-                self.opened[name] = {**event, "opened": stamp}
-                if name == "association" and event.get("diagnosis", {}).get("level") != "observed":
-                    self.n4_opening = snapshot
-                if snapshot.trial and name == snapshot.trial.incident:
-                    self.opened[name]["repair"] = report["repair"]
-            else:
-                if name == "association":
-                    self.n4_opening = None
-                self.resolved.appendleft({
-                    **self.opened.pop(name), "resolved": stamp,
-                    "after": event["evidence"], "confirmed_at": event["confirmed_at"],
-                })
-        trial = report["repair"]
-        incident = self.opened.get(snapshot.trial.incident) if snapshot.trial else None
-        if trial and incident and incident.get("repair", {}).get("id") == trial["id"]:
-            self.opened[snapshot.trial.incident] = {**incident, "repair": trial}
-        if report["session_check"]:
-            if incident and incident.get("repair", {}).get("id") == trial["id"]:
-                self.opened["association"] = {**self.opened["association"], "session_check": report["session_check"]}
-            else:
-                for index, item in enumerate(self.resolved):
-                    if item.get("repair", {}).get("id") == trial["id"]:
-                        self.resolved[index] = {**item, "session_check": report["session_check"]}
-                        break
-        for group in report["investigations"]:
-            for name in [group["lead"], *group["related"]]:
-                self.opened[name] = {**self.opened[name], "investigation": group}
-        self.series.append({
-            "time": stamp, "metrics": snapshot.values, "count": len(self.opened),
-        })
-        incidents = sorted(self.opened.values(), key=lambda item: -item["opened"])
-        return {
-            "time": stamp, "series": list(self.series),
-            "incidents": incidents + list(self.resolved),
-            "timeline": report["timeline"],
-            "repair": trial,
-            "session_check": report["session_check"],
-            "investigations": report["investigations"],
-            "active": report["active"], "unknown": report["unknown"],
-            "waiting": report["waiting"], "status": report["status"],
-        }
 
 
 FAULTS = {
@@ -134,6 +58,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    if fault == "decline":
+        return decline_replay(now)
     paired = fault in ("n4_session", "n4_echo")
     history = History(Monitor(expect_data=True, cloud_lab=paired))
     # Earlier faults provide resolved examples without mutating the live monitor.
@@ -175,10 +101,24 @@ def replay(fault, now):
     return [current, frame(-1, now + 320), frame(-1, now + 330)]
 
 
+def decline_replay(now):
+    """An explicit warning phase precedes a synthetic one-way traffic fault."""
+    history = History(Monitor(expect_data=True))
+    frames = []
+    for i, rate in enumerate([100, 98, 101, 103, 99, 97, 101, 100, 88, 71, 54, 37, 0, 99, 101]):
+        stamp = now + (i - 11) * 5
+        values = dict(amf=1, smf=1, upf=1, pcf=1, registered=4, sessions=4,
+                      rejects_5m=0, n3_in_pps=103, n3_out_pps=rate)
+        result = history.observe(Snapshot(values, dict.fromkeys(values, stamp)), stamp)
+        if i >= 11:
+            frames.append(result)
+    return frames
+
+
 class Live:
-    def __init__(self, url, monitor, interval):
+    def __init__(self, url, monitor, interval, directory=None):
         self.url = url
-        self.history = History(monitor)
+        self.history = History.persistent(monitor, url, directory)
         self.interval = interval
         self.latest = None
 
@@ -224,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif target.path == "/api/demo":
             fault = parse_qs(target.query).get("fault", ["authentication"])[0]
-            if fault not in FAULTS and fault not in MULTIPLE:
+            if fault not in FAULTS and fault not in MULTIPLE and fault != "decline":
                 return self.respond(400, "text/plain", b"Unknown demo scenario")
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":
@@ -244,6 +184,8 @@ def main():
     parser.add_argument("--expect-data", action="store_true")
     parser.add_argument("--cloud-lab", action="store_true", help="Start in live mode with the cloud lab N3, N4 and N6 checks")
     parser.add_argument("--ai-port", type=int)
+    parser.add_argument("--history-dir", type=Path, default=DEFAULT_DIR, help="Local incident directory")
+    parser.add_argument("--no-history", action="store_true", help="Keep incidents in memory only and skip the audit")
     args = parser.parse_args()
     url = urlsplit(args.prometheus)
     if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
@@ -254,7 +196,7 @@ def main():
         parser.error("Invalid local model port")
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
-        server.live = Live(args.prometheus, monitor, args.interval)
+        server.live = Live(args.prometheus, monitor, args.interval, None if args.no_history else args.history_dir)
         threading.Thread(target=server.live.run, daemon=True).start()
         print(f"CoreScope listening on {args.host}:{args.port}", flush=True)
         server.serve_forever()

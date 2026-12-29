@@ -137,5 +137,7 @@ For a custom Prometheus port, export `LAB_PROM_PORT` as described in the
 - The dashboard waits until the temporary change ends and independently
   requires two fresh observations of the affected signal before closing
   the incident. The optional new-session test has its own result.
-- The audit is a local file excluded from Git. Guest state and dashboard
-  history are volatile. These actions are specific to the disposable lab.
+- The audit and [incident history](../core_agent/README.md#incident-history)
+  are local files excluded from Git. Guest state is volatile. **Incidents →
+  Recovery history** summarizes previous approvals, including failed or
+  incomplete session checks. These actions are specific to the disposable lab.

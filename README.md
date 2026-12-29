@@ -54,6 +54,13 @@ possible shared cause with separate failures. The agent checks event order
 and tracks recovery for every incident. The [new-session exercise](cloud-lab/REPAIR.md#verify-a-new-session-after-n4-repair)
 also tests whether the lab can establish another PDU session after N4 recovers.
 
+Open **Incidents → Recovery history** to review recovery times and previous
+N4 and N6 repair outcomes. CoreScope keeps live incidents across restarts and
+requires two fresh observations to close a restored incident. Try **Demo lab →
+Simulate fault → Declining traffic before a fault** to inspect an
+[N3 early warning](core_agent/README.md#n3-early-warnings) before simulating
+loss and recovery.
+
 ## Architecture
 
 ```mermaid

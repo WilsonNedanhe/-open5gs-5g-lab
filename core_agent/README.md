@@ -32,8 +32,8 @@ agent, including its [Inter font and license](web/inter-LICENSE.txt).
   to the Open5GS references.
 - **Live Prometheus** displays a background monitor that starts with the server.
   A browser refresh never advances verification. Missing telemetry appears as
-  unknown. The server retains 36 samples, all open incidents and up to 64
-  recoveries in memory. Restarting it clears live history.
+  unknown. The server holds 36 samples in memory and saves open incidents
+  and up to 64 recoveries locally.
 
 For the [isolated cloud lab](../cloud-lab/README.md), start the lab first and
 run `python3 -m core_agent.dashboard --cloud-lab --interval 5`. The dashboard
@@ -86,15 +86,67 @@ Prometheus API private. The demo needs no connection.
 - `--once` exits with 0 when the enabled checks are clear, 1 for an incident
   and 2 for unknown telemetry or invalid arguments.
 - `--watch` polls every 10 seconds by default. A single observation can open an
-  incident. Repeated failures update the same incident. State lives in the
-  process, so restarting begins a new observation history. Retain the JSON
-  output if you need a timeline.
+  incident. Repeated failures update the same incident. Retain the JSON
+  output if you need every observation.
 - `--min-ues 0` disables the registration floor for an idle lab. Data checks
   require a positive floor. Enable `--expect-data` only while generating
   traffic that should have replies. Registered UEs can legitimately be idle.
 - `--demo` uses its own four-UE test with a one-UE registration floor and
   data checks enabled. It includes a missing poll and a repeated scrape.
   The replay ends with all five simulated incidents resolved.
+
+## Incident history
+
+The dashboard and `--watch` each save open incidents and the latest 64
+recoveries in a separate `.corescope/incidents-*.json` file in the repository.
+The filename depends on the Prometheus URL, workload flags, UE minimum and
+which program is reading. Use one writer per profile. Choose a private
+`--history-dir PATH` to separate deployments that reuse a URL, or
+`--no-history` to work in memory and skip audit summaries. The CLI's
+`--once`, `--demo` and the browser simulations never save incident history.
+
+Each checkpoint includes the original detection time, aggregate evidence,
+diagnosis, relevant classified events and any trial attached to the incident.
+Raw logs and the rolling metrics series are excluded. On restart, the
+agent restores any pending verification hold and resets confirmation counts.
+Both recovery measurements must postdate the restart. Duration includes
+monitoring gaps. A corrupt checkpoint is left untouched. Monitoring continues
+in memory and the storage status appears in **Incidents** and CLI output.
+
+In **Incidents → Recovery history**, select **Recovered incidents** for
+counts and median time to verified recovery by fault. With `--cloud-lab`
+and the local Prometheus endpoint (`127.0.0.1` or `localhost` on the HTTP
+port specified by `LAB_PROM_PORT`, default 9090), the agent also reads
+`repairs.jsonl` in its history directory. The [local controller](../cloud-lab/REPAIR.md)
+writes this audit to the default directory. The summary covers up to 100
+prior approvals from the last 2 MB and excludes the current guest trial.
+It counts a commit only after two advancing verification records, a commit
+request and guest confirmation. A confirmed rollback is separate.
+Missing confirmation stays unconfirmed even if the lab later recovers.
+New PDU session checks have their own outcome. These records include
+development drills and guide the next check. They cannot approve changes.
+
+## N3 early warnings
+
+Choose **Demo lab → Simulate fault → Declining traffic before a fault**.
+Inspect the two packet rates, select **Simulate traffic loss**, then step
+through both recovery observations. The synthetic rates fall by 63% in
+one direction. The warning precedes the simulated loss by five seconds.
+
+With `--expect-data` or `--cloud-lab`, the agent uses 12 distinct, healthy
+N3 rate observations at constant registered UE and PDU session counts.
+The first eight readings must be within 20% of their median. Four readings
+spanning at least ten seconds must then fall consecutively to half the
+baseline or less. The opposite direction must remain within 20% of its
+own baseline. A warning appears only if the median recent slope projects
+zero within 60 seconds. Missing checks, active incidents, pending repairs,
+restarts or sampling gaps over 30 seconds reset the window.
+
+The estimate assumes steady offered traffic. One-minute rate smoothing
+and demand changes can alter the estimate or hide a loss. Check the traffic
+generator and both tunnel endpoints. A warning alone cannot open or clear
+an incident. If the next fresh measurement confirms a matching one-way
+loss within 30 seconds, the incident records the observed warning lead time.
 
 ## How to interpret an incident
 

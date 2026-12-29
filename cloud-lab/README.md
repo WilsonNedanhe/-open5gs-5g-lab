@@ -22,8 +22,10 @@ python3 -m core_agent.dashboard --cloud-lab --interval 5
 Open [CoreScope](http://127.0.0.1:3100). The live dashboard is read-only.
 Click **N4** to compare SMF and UPF peer counts, **UE → N6** to inspect
 the test path, or **Incidents** to compare
-opening and recovery evidence. Demo simulations run separately. Restarting
-the dashboard clears its in-memory history.
+opening and recovery evidence. The [local history](../core_agent/README.md#incident-history)
+retains open incidents and the latest 64 recoveries. After a dashboard
+restart, each open incident needs two fresh passing measurements.
+Demo simulations run separately and never write to the live history.
 
 The script runs `docker compose -f cloud-lab/compose.yaml up -d --build`,
 then waits up to 180 seconds for two complete observations. Both must follow
@@ -121,6 +123,12 @@ that container. Return to normal operation by running
 ```bash
 ./cloud-lab/up.sh
 ```
+
+To test persistence, restart only the dashboard while the probe is failing.
+Use the same Prometheus URL, workload options and history directory. Confirm
+that the detection time and failed probe are unchanged. After two fresh
+successful probes, **Incidents → Recovery history** includes the elapsed time.
+This timed exercise does not count as an approved repair.
 
 ## Isolation, troubleshooting and shutdown
 

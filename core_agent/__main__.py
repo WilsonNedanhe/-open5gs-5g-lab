@@ -5,8 +5,11 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlsplit
 
+from .history import History
+from .memory import DEFAULT_DIR
 from .monitor import Monitor
 from .telemetry import Snapshot, TelemetryError, poll
 
@@ -52,6 +55,12 @@ def display(report, as_json):
         print("  " + report["error"])
     if check := report.get("session_check"):
         print(f"  New PDU session · {check['state']}. {check['detail']}")
+    if warning := report.get("forecast"):
+        print(f"  Advisory · N3 {warning['direction']} down {warning['drop']}%. "
+              f"At the current slope the rate could reach zero in {warning['seconds']} s.")
+    memory = report.get("memory", {})
+    if memory.get("storage") in ("unavailable", "write_failed"):
+        print("  Local incident history unavailable. Monitoring continues in memory.")
     for group in report.get("investigations", []):
         names = ", ".join([group["lead"], *group["related"]])
         print(f"  {names} · {group['level']}. {group['reason']}")
@@ -67,6 +76,11 @@ def display(report, as_json):
                     when = datetime.fromtimestamp(record["time"], timezone.utc)
                     print(f"    {when:%H:%M:%S} UTC  {record['source']} · {record['message']}")
             print(f"  First check ({event['prioritized_by']}): {event['first_check']}")
+            scope = {"association": "n4", "reachability": "n6"}.get(event["id"])
+            outcome = (memory.get("repairs") or {}).get(scope)
+            if outcome:
+                print(f"  Earlier approvals · {outcome['committed']}/{outcome['approved']} committed. "
+                      + outcome["advice"])
             print(f"  Recovery test: {event['recovery']}")
         else:
             print(f"  RECOVERED {event['id']} (2 fresh observations). {event['scope']}")
@@ -76,6 +90,8 @@ def display(report, as_json):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--history-dir", type=Path, default=DEFAULT_DIR, help="Incident directory for --watch")
+    parser.add_argument("--no-history", action="store_true", help="Skip persistent history in --watch")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--demo", action="store_true", help="Replay a synthetic data test")
     mode.add_argument("--once", action="store_true", help="Check a single Prometheus snapshot")
@@ -106,6 +122,8 @@ def main():
         parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
 
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
+    if args.watch:
+        history = History.persistent(monitor, args.prometheus, None if args.no_history else args.history_dir, "watch")
     while True:
         report = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         try:
@@ -113,7 +131,11 @@ def main():
         except TelemetryError as exc:
             report["error"] = str(exc)
             snapshot = Snapshot({}, {})
-        report.update(monitor.observe(snapshot))
+        if args.watch:
+            history.observe(snapshot, int(time.time()))
+            report.update(history.report)
+        else:
+            report.update(monitor.observe(snapshot))
         display(report, args.json)
         if args.once:
             if report["status"] == "clear" and report.get("session_check"):
