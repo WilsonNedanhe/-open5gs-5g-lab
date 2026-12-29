@@ -16,6 +16,7 @@
       <nav aria-label="Primary">
         <a href="#overview" data-page="overview"><span data-icon="grid"></span>Overview</a>
         <a href="#incidents" data-page="incidents"><span data-icon="activity"></span>Incidents<span id="badge"></span></a>
+        <a href="#forecasts" data-page="forecasts"><span data-icon="trend"></span>Forecasts</a>
         <a href="#runbooks" data-page="runbooks"><span data-icon="book"></span>Runbooks</a>
         <a href="#copilot" data-page="copilot"><span data-icon="sparkle"></span>Copilot</a>
       </nav>
@@ -41,6 +42,7 @@
     </div>
     <div id="banner" role="status" hidden></div>
     <button id="forecast" data-action="forecast" hidden></button>
+    <a id="maintenance-notice" href="#forecasts" hidden></a>
     <div id="repair" hidden></div>
     <section id="overview">
       <div id="metrics"></div>
@@ -83,6 +85,7 @@
       </div>
       <div class="panel" id="results"></div>
     </section>
+    <section id="forecasts" hidden></section>
     <section id="runbooks" hidden>
       <div class="filters">
         <p>Diagnostic checks and recovery criteria for the Open5GS lab.</p>

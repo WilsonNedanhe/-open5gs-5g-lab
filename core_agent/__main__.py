@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from .evidence import reader
 from .history import History
+from .maintenance import Maintenance
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
 from .telemetry import Snapshot, TelemetryError, poll
@@ -59,6 +60,16 @@ def display(report, as_json):
     if warning := report.get("forecast"):
         print(f"  Advisory · N3 {warning['direction']} down {warning['drop']}%. "
               f"At the current slope the rate could reach zero in {warning['seconds']} s.")
+    if plan := report.get("prevention"):
+        print(f"  Preventive maintenance · {plan['state']} · {plan.get('ready', 0)}/5 checks assessed")
+        for item in plan.get("items", []):
+            if item["state"] in ("stable", "learning"):
+                continue
+            due = datetime.fromtimestamp(item["due"], timezone.utc) if item["due"] else None
+            print(f"    {item['title']} · {item['state']} · {item['current']:.1f}%"
+                  + (f" · projected threshold at {due:%H:%M} UTC" if due else ""))
+            print("    " + item["action"])
+            print("    " + item["verify"])
     memory = report.get("memory", {})
     if memory.get("storage") in ("unavailable", "write_failed"):
         print("  Local incident history unavailable. Monitoring continues in memory.")
@@ -145,6 +156,8 @@ def main():
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
     directory = args.history_dir if args.watch and not args.no_history else None
     history = History.persistent(monitor, args.prometheus, directory, "watch", reader(args.prometheus))
+    if args.cloud_lab:
+        history.maintenance = Maintenance(args.prometheus)
     while True:
         report = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         try:

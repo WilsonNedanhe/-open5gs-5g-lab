@@ -84,7 +84,8 @@ export function createCopilot({el,icon,when,age}){
       ["search",active?"Explain the active fault":echo?"Why did the last N6 echo fail?":"Review the latest incident",
         ()=>selected?investigate(selected):ask("What happened most recently?")],
       ["traffic","Check for N3 early warnings",()=>ask("Are there any N3 early warnings?")],
-      ["book","What does PFCP do?",()=>ask("What does PFCP do?")]
+      data.prevention?.items?["trend","Review maintenance forecasts",()=>ask("Any maintenance forecasts?")]:
+        ["book","What does PFCP do?",()=>ask("What does PFCP do?")]
     ]
     const starters=el("starter-questions")
     starters.replaceChildren()

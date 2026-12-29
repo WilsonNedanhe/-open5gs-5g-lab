@@ -1,7 +1,9 @@
+import { renderMaintenance } from "./maintenance.js"
 import { topology, nodes } from "./topology.js"
 import { createCopilot } from "./copilot.js"
 
 const paths = {
+  trend:'<path d="M3 17l6-6 4 4 8-9m-6 0h6v6"/>',
   send:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   activity: '<path d="M2 12h5l3-9 4 18 3-9h5"/>',
@@ -56,6 +58,7 @@ const time = seconds=> new Date(seconds*1000).toLocaleTimeString("en-GB",{hour12
 const when = seconds=>new Date(seconds*1000).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"})
 const num = v => v==null ? "—" : v.toLocaleString("en-US",{maximumFractionDigits:2})
 const mobile = matchMedia("(max-width: 680px)")
+let signal=null
 let config, data, frames, step=0, scenario="authentication", source="demo", filter="all"
 let dialog=null, fetching=0, notified="", noticeTimer, offline=false
 const live=()=>source==="live"
@@ -556,6 +559,9 @@ function detail(type,id) {
     <h4>Root-cause investigation</h4>
     <div class="choices"><button data-action="scenario" data-id="investigate"><span class="tag">N6</span>
       <span>Investigate a failed UE echo<small>Compare explanations as more evidence arrives.</small></span>${icon("chevron")}</button></div>
+    <h4>Predictive maintenance</h4>
+    <div class="choices"><button data-action="practice" data-id="capacity"><span class="tag">SMF</span>Rising descriptor usage ${icon("chevron")}</button>
+    <button data-action="practice" data-id="return_path"><span class="tag">N3</span>Falling return ratio ${icon("chevron")}</button></div>
     <h4>Early warning</h4>
     <div class="choices"><button data-action="scenario" data-id="decline"><span class="tag">N3</span>Declining traffic before a fault ${icon("chevron")}</button></div>
     <h4>Concurrent faults</h4>
@@ -602,7 +608,7 @@ function notify(message) {
   noticeTimer=setTimeout(()=>el("notice").hidden=true,3300)
 }
 function navigate() {
-  const pages={overview:"Network overview",incidents:"Incidents",runbooks:"Runbooks",copilot:"Telecom copilot"}
+  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",runbooks:"Runbooks",copilot:"Telecom copilot"}
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
@@ -613,6 +619,9 @@ function navigate() {
     else a.removeAttribute("aria-current")
   })
   window.scrollTo(0,0)
+}
+function maintenance(){
+  renderMaintenance({panel:el("forecasts"),notice:el("maintenance-notice"),data,selected:signal,step,live:live(),offline,icon})
 }
 function render(){
   const unavailable=!Object.keys(metrics()).length
@@ -639,6 +648,7 @@ function render(){
     "No live metrics available. Check the server’s Prometheus connection and scrape targets. Retrying automatically.":
     "Some checks are unavailable · "+data.unknown.map(id=>id.length===3?id.toUpperCase():id).join(", ")
   cards()
+  maintenance()
   memoryPanel()
   const warning=data.forecast
   el("forecast").hidden=!warning
@@ -684,6 +694,7 @@ async function load(mode,fault=scenario){
       setTimeout(()=>{if(ticket===fetching) load("live")},1200)
       return
     }
+    if(source!==mode || mode==="demo")signal=null
     source=mode
     offline=false
     if(live()) data=next
@@ -693,7 +704,7 @@ async function load(mode,fault=scenario){
     if(ticket!==fetching) return
     offline=true
     el("banner").hidden=false
-    if(data && live())memoryPanel()
+    if(data && live()){memoryPanel();maintenance()}
     if(dialog?.type==="policy")openDialog("policy")
     el("banner").textContent="Dashboard connection lost. Displayed observations may be stale."
     el("connection").innerHTML='<i class="dot unknown"></i>Disconnected'
@@ -720,6 +731,21 @@ document.addEventListener("click",async event=>{
   if(action==="source"){
     menu(false); closeDialog()
     if(source!==id) {filter="all";el("query").value="";await load(id)}
+    return
+  }
+  if(action==="signal"){signal=id;maintenance();return}
+  if(action==="practice"){
+    closeDialog()
+    await load("demo",id)
+    location.hash="forecasts"
+    window.scrollTo(0,0)
+    return
+  }
+  if(action==="next-minute" && !live() && data.prevention){
+    step=(step+1)%frames.length
+    data=frames[step]
+    signal=null
+    render()
     return
   }
   if(action==="filter"){filter=id;results();return}

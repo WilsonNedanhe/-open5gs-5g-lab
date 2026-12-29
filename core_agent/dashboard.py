@@ -13,9 +13,10 @@ from urllib.parse import parse_qs, urlsplit
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .history import History
+from .maintenance import Maintenance, analyze
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
-from .runbooks import GUIDES
+from .runbooks import FUNCTIONS, GUIDES
 from .telemetry import Snapshot, TelemetryError, poll
 
 
@@ -24,6 +25,7 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/dashboard.css": ("dashboard.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
+    "/maintenance.js": ("maintenance.js", "text/javascript"),
     "/copilot.js": ("copilot.js", "text/javascript"),
     "/topology.js": ("topology.js", "text/javascript"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
@@ -39,6 +41,8 @@ FAULTS = {
     "upf": {"upf": 0},
     "pcf": {"pcf": 0},
 }
+
+PREVENTION = ("capacity", "return_path")
 
 MULTIPLE = {
     "access": "Authentication rejects and low registration",
@@ -61,6 +65,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    if fault in PREVENTION:
+        return maintenance_replay(fault, now)
     if fault == "investigate":
         return investigation_replay(now)
     if fault == "decline":
@@ -143,6 +149,35 @@ def decline_replay(now):
     return frames
 
 
+def maintenance_replay(scenario, now):
+    """Independent synthetic minutes. The estimator sees only the current prefix."""
+    history = History(Monitor(cloud_lab=True))
+    frames, rows = [], []
+    for minute in range(-59, 10):
+        stamp = now + minute * 60
+        ramp = max(0, minute + 10)
+        used = 360 + 26 * ramp if scenario == "capacity" else 36
+        tx = 100 - 3 * ramp if scenario == "return_path" else 100
+        if minute >= 8:
+            used, tx = 36, 100
+        values = dict(amf=1, smf=1, upf=1, pcf=1, registered=4, sessions=4,
+                      rejects_5m=0, n3_in_pps=100, n3_out_pps=tx, smf_peers=1, upf_peers=1, n6_success=1)
+        row = {("probe", "ok"): 1, ("probe", "rx"): 100, ("probe", "tx"): tx,
+               ("probe", "echo"): 1, ("probe", "checked"): stamp,
+               ("amf", "registered"): 4, ("smf", "sessions"): 4,
+               ("smf", "peers"): 1, ("upf", "peers"): 1}
+        for nf in FUNCTIONS:
+            row[nf, "boot"] = row[nf, "ok"] = 1
+            row[nf, "limit"] = 1000
+            row[nf, "open"] = used if nf == "smf" else 32
+        rows.append(row)
+        frame = history.observe(Snapshot(values, dict.fromkeys(values, stamp)), stamp)
+        if minute in (0, 7, 8, 9):
+            frame["prevention"] = analyze(rows[-60:], stamp)
+            frames.append(frame)
+    return frames
+
+
 class Live:
     def __init__(self, url, monitor, interval, directory=None, collect=None):
         self.url = url
@@ -183,7 +218,7 @@ def question_frame(request, current, now):
         raise ValueError
     if source == "demo":
         scenario, step, start = (request.get(k) for k in ("scenario", "step", "start"))
-        if (scenario not in (*FAULTS, *MULTIPLE, "decline", "investigate")
+        if (scenario not in (*FAULTS, *MULTIPLE, *PREVENTION, "decline", "investigate")
                 or type(step) is not int or type(start) is not int or not 0 < start <= now + 30):
             raise ValueError
         frames = replay(scenario, start)
@@ -244,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif target.path == "/api/demo":
             fault = parse_qs(target.query).get("fault", ["authentication"])[0]
-            if fault not in FAULTS and fault not in MULTIPLE and fault not in ("decline", "investigate"):
+            if fault not in FAULTS and fault not in MULTIPLE and fault not in (*PREVENTION, "decline", "investigate"):
                 return self.respond(400, "text/plain", b"Unknown demo scenario")
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":
@@ -280,6 +315,8 @@ def main():
         server.copilot_port = args.copilot_port
         server.live = Live(args.prometheus, monitor, args.interval, None if args.no_history else args.history_dir,
                            collect=reader(args.prometheus))
+        if args.cloud_lab:
+            server.live.history.maintenance = Maintenance(args.prometheus)
         threading.Thread(target=server.live.run, daemon=True).start()
         print(f"CoreScope listening on {args.host}:{args.port}", flush=True)
         server.serve_forever()

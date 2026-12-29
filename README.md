@@ -82,6 +82,14 @@ Simulate fault → Declining traffic before a fault** to inspect an
 [N3 early warning](core_agent/README.md#n3-early-warnings) before simulating
 loss and recovery.
 
+Open **[Forecasts](http://127.0.0.1:3100/#forecasts)** for the
+[predictive maintenance view](core_agent/README.md#predictive-maintenance).
+CoreScope uses an hour of cloud lab history to project file descriptor
+pressure and falling N3 return traffic up to 15 minutes ahead. Try the
+two isolated replays, or run `python3 -m core_agent.backtest --hours 6`
+to evaluate how many earlier warnings reached their thresholds.
+Forecasts provide preventive checks and cannot authorize a repair.
+
 ## Architecture
 
 ```mermaid

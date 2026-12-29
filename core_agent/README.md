@@ -81,6 +81,7 @@ incident shown above the question field to ask about another event.
 | How often has this happened? | Retained recoveries of the selected type and their median duration |
 | Can N4 be up while N6 fails? | Peer counts, session state, N3 traffic and private echo results |
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
+| Any maintenance forecasts? | The most recent hour of process limits and N3 return traffic, with a 15-minute projection horizon |
 | Is automation armed? | Latest local policy stage, fault observations and post-commit service checks |
 | What does PFCP do? | Local protocol notes and links to Open5GS documentation |
 
@@ -207,6 +208,92 @@ request and guest confirmation. A confirmed rollback is separate.
 Missing confirmation stays unconfirmed even if the lab later recovers.
 New PDU session checks have their own outcome. These records include
 development drills and guide the next check. They cannot approve changes.
+
+## Predictive maintenance
+
+Open **[Forecasts](http://127.0.0.1:3100/#forecasts)** in CoreScope. Select
+a signal to see its most recent uninterrupted history, planning threshold,
+trend, recommended checks and verification criteria. The dashed purple line
+appears only when the estimated crossing is within 15 minutes. Times refer
+to completed observations. A forecast cannot open an incident, approve a
+change or execute a repair. The monitor and the local repair controller
+continue to check service independently.
+
+Try **SMF capacity** or **N3 return traffic** at the bottom of the page.
+Either choice switches to **Demo lab**. Step forward seven minutes to
+observe the threshold crossing, simulate improvement, then verify another
+minute. The scenarios use the same estimator as the live lab. Each step
+reveals only data available at that point. Switch back to **Live Prometheus**
+to resume viewing the cloud lab.
+
+### What the agent checks
+
+| Signal | Planning threshold | Preventive review | Evidence of improvement |
+| --- | --- | --- | --- |
+| Open file descriptors for AMF, SMF, UPF or PCF | 80% of the individual process limit | Compare sockets, peer churn and the relevant UE or session count. Inspect the function's own log before planning maintenance. | Two successive non-increasing readings below 70% of that limit |
+| N3 egress rate divided by ingress rate | 50% of its earlier median ratio under comparable load | Check offered traffic, both ends of the GTP-U tunnel and the private N6 return path. | Two successive non-decreasing readings at or above 80% of the original ratio, with steady ingress |
+
+These are engineering rules for the single-guest exercise. Open5GS provides
+[metrics guidance](https://open5gs.org/open5gs/docs/tutorial/04-metrics-prometheus/)
+and [troubleshooting checks](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/).
+The thresholds are local assumptions. A file descriptor can represent a
+socket, file or another resource. An increase alone cannot identify a leak.
+Asymmetric traffic is common. A ratio of 70% means 70 outbound packets
+per 100 inbound packets in aggregate. It cannot establish packet loss.
+
+### How the projection works
+
+With `--cloud-lab`, the dashboard observer and CLI each make at most one
+fixed Prometheus range request per completed minute. It covers 60 minutes
+at one-minute resolution. Each scrape target must have at least ten
+successful scrapes in a minute with no observed failures. Each job is
+expected to have one instance. The reader rejects multiple instances,
+ambiguous series, malformed timestamps and non-finite values. The query
+has a two-second Prometheus timeout and a three-second HTTP timeout.
+
+- The first 20 minutes provide a reference. The next 10 estimate the
+  slope using the median of all pairwise slopes (Theil–Sen). A second
+  rolling estimate takes one more minute, so confirmation requires at
+  least 31 comparable minutes. The estimator runs again on the available
+  history after restart.
+- A projection requires at least seven of nine recent intervals to move
+  toward the threshold, a net change of at least five percentage points
+  for descriptors or 10% of the N3 reference for traffic, and a crossing
+  within 15 minutes. Two consecutive qualifying estimates establish a
+  warning. Observed threshold crossings can also trigger review without
+  a preceding forecast. The N3 reference stays fixed during a watch.
+- Failed or sparse scrapes, changed process identity or limits, and
+  repair exercises interrupt the relevant history. N3 also needs positive
+  rates, a working UE probe, both PFCP peers, unchanged UE and session
+  counts, and ingress within 20% of its median. Its earlier ratio must
+  stay within 20% of the reference.
+- A live incident, an exercise or stale current evidence pauses the
+  assessment. A live workload change invalidates a cached assessment
+  immediately. A failed history request leaves the forecast unavailable
+  until a later query. Neither case can reuse an old forecast as current.
+  A cleared watch remains visible for up to five minutes in the replayed
+  hour. Distinct measurements drive confirmation. Browser visits do not.
+
+The CLI and dashboard JSON expose `prevention` separately from the
+existing short-range N3 `forecast`. The once-only exit code reflects
+current service health. To inspect the live cloud lab or replay a longer
+interval, run from the project root with the same Prometheus endpoint.
+
+```bash
+python3 -m core_agent --once --cloud-lab --json
+python3 -m core_agent.backtest --hours 6
+```
+
+The backtest accepts 1–12 hours. It uses a bounded request per hour and
+evaluates each minute using only the preceding hour through that minute.
+The first 30 minutes are warmup. It checks whether the original threshold
+was observed within 15 minutes of the first forecast during each watch.
+`assessed` counts comparable minutes. `crossed` counts confirmed crossings,
+`elapsed` counts completed windows without a crossing, and `incomplete`
+counts interrupted or unfinished windows. `median_lead_min` covers
+confirmed crossings only. A quiet backtest gives no estimate of warning
+precision or the fraction of faults caught. The backtest does not replay
+the live incident monitor or write any incident, approval or repair data.
 
 ## N3 early warnings
 
@@ -434,5 +521,5 @@ python3 -m unittest discover -s tests -v
 
 If a Prometheus executable is on PATH or supplied via `PROMETHEUS_BIN`, the
 suite also starts an isolated local Prometheus, four synthetic NF endpoints
-and a test probe. It checks registration recovery and stale probe handling.
+and a test probe. It checks registration recovery, stale probe handling and the historical range query.
 No live Open5GS deployment or model is needed for the suite.

@@ -21,6 +21,7 @@ class History:
         self.investigator = Investigator(collect)
         self.checkpoint = checkpoint
         self.audit = audit
+        self.maintenance = None
         self.report = None
         if checkpoint:
             checkpoint.restore(self, time.time())
@@ -77,7 +78,10 @@ class History:
             self.checkpoint.save(self)
         report["memory"] = lessons(self, self.audit, snapshot.trial)
         report["policy"] = policy_summary(self.audit.parent, stamp) if self.audit else None
+        if self.maintenance:
+            report["prevention"] = self.maintenance.observe(report, snapshot, observed_at)
         return {
+            "prevention": report.get("prevention"),
             "time": stamp, "series": list(self.series), "sample_times": snapshot.stamps,
             "incidents": incidents + list(self.resolved),
             "timeline": report["timeline"],

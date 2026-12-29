@@ -93,6 +93,8 @@ def route(question, focus, port):
         return "action", "core", "rules"
     if re.search(r"\b(autonomy|autonomous|automation|automated|automatic|preapproval|armed|(?:repair|remediation) policy|policy (?:status|active))\b", text):
         return "policy", "core", "rules"
+    if re.search(r"\b(maintenance|capacity|descriptors?|headroom|return ratio|forecasts?|predictions?|predictive)\b", text):
+        return "maintenance", _topic(text) or "core", "rules"
     if (re.search(r"\b(n6|echo|ping)\b", text) and re.search(r"\b(n[34]|pfcp|pdu|registered)\b", text)
             and not re.search(r"\b(last|incident|recovered|recovery|internet)\b", text)):
         return "path", "reachability", "rules"
@@ -235,6 +237,38 @@ def answer(data, question, *, source, now, focus=None, port=None):
             fact(" + ".join(NAMES[k] for k in (group["lead"], *group["related"])), group["reason"])
         return reply("Concurrent faults", "Each fault requires its own recovery checks." if facts else
                      "No concurrent failures are grouped in this observation.")
+    if intent == "maintenance":
+        plan = data.get("prevention")
+        if not plan or stale or (live and not 0 <= now - plan["end"] <= 90):
+            return reply("Forecast unavailable", "Use a current cloud lab observation or a maintenance replay.")
+        if plan["state"] == "paused":
+            return reply("Forecast paused", "Resolve active incidents, incomplete telemetry or the current exercise first.")
+        if not plan.get("items"):
+            return reply("History unavailable", "Wait for the next historical query before assessing risk.")
+        key = "n3" if topic == "traffic" else topic
+        signals = [i for i in plan["items"] if key == "core" or i["id"] == key]
+        if not signals:
+            return reply("No matching forecast", "Ask about N3 return traffic or Open5GS process capacity.")
+        for signal in signals:
+            current = signal["current"]
+            reading = "No reading" if current is None else f"{current:.1f}%"
+            fact(signal["title"], reading + " · " + signal["state"], plan["end"])
+        first = signals[0]
+        if first["state"] == "learning":
+            return reply("Insufficient history", "The forecast needs 31 continuous minutes and a comparable workload.")
+        if len(signals) > 1 and not plan["attention"] and first["state"] == "stable":
+            return reply("No confirmed maintenance warning",
+                         f"{plan['ready']} of 5 signals assessed over the latest hour. A sudden failure may have no precursor.")
+        timing = ""
+        if first["due"]:
+            minutes = (first["due"] - plan["end"]) // 60
+            timing = (f"If this trend continues, the {first['boundary']:g}% threshold could be reached "
+                      f"in {minutes} minutes from the observation.")
+        if first["episode"]:
+            fact("Improvement checks", f"{first['episode']['passes']} of 2")
+        return reply(first["title"] + " · " + first["state"], timing, first["action"], first["verify"],
+                     "The return ratio alone cannot establish packet loss." if first["id"] == "n3"
+                     else "The 80% planning threshold is specific to this lab.", refs=(METRICS, TROUBLE))
     if intent == "trend":
         topic = "traffic"
         if not {"n3_in_pps", "n3_out_pps"} <= fresh.keys():
@@ -261,6 +295,7 @@ def answer(data, question, *, source, now, focus=None, port=None):
                          f"Unavailable · {unknown}." if unknown else "",
                          "Some measurements have aged out." if len(fresh) != len(values) else "",
                          "An N3 early warning is active." if data.get("forecast") else "",
+                         "A maintenance signal needs review." if (data.get("prevention") or {}).get("attention") else "",
                          case=item if active else None,
                          prompts=["What caused it?", "What should I check next?"] if active else PROMPTS[1:])
         key = SIGNALS[topic][0]

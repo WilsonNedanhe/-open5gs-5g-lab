@@ -11,6 +11,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from core_agent import ranges
 from core_agent.evidence import METRICS, reader
 from core_agent.monitor import Monitor
 from core_agent.telemetry import TelemetryError, poll
@@ -34,6 +35,8 @@ class Targets(BaseHTTPRequestHandler):
             ),
             "/smf": (
                 'pfcp_peers_active 1\n'
+                'process_open_fds 35\n'
+                'process_max_fds 1024\n'
                 'pfcp_sessions_active 4\n'
                 'process_start_time_seconds 10\n'
                 'fivegs_smffunction_sm_pdusessioncreationsucc 4\n'
@@ -143,6 +146,20 @@ class PrometheusIntegration(unittest.TestCase):
                 self.assertEqual(cloud.trial.probe_started, targets.measured - 1)
                 for key in ("n6_success", "n3_in_pps", "n3_out_pps"):
                     self.assertEqual(cloud.stamps[key], targets.measured)
+                # Validate the exact range query against actual Prometheus.
+                # The fixture starts mid-second. Wait until ten actual scrapes
+                # are available at a whole-second range evaluation time.
+                deadline = time.monotonic() + 7
+                while True:
+                    row = ranges.read("http://" + address, int(time.time()))[-1]
+                    if row.get(("probe", "ok")) == row.get(("smf", "ok")) == 1:
+                        break
+                    self.assertLess(time.monotonic(), deadline, row)
+                    time.sleep(0.25)
+                self.assertEqual(row["smf", "open"], 35)
+                self.assertEqual(row["smf", "limit"], 1024)
+                self.assertEqual(row["probe", "drill"], 1)
+                self.assertEqual(row["probe", "checked"], targets.measured)
                 targets.measured -= 60
                 deadline = time.monotonic() + 4
                 while "n6_success" in cloud.values and time.monotonic() < deadline:
