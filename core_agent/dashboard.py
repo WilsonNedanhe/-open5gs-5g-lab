@@ -17,6 +17,7 @@ from .maintenance import Maintenance, analyze
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
 from .runbooks import FUNCTIONS, GUIDES
+from .simulation import Simulations
 from .telemetry import Snapshot, TelemetryError, poll
 
 
@@ -26,6 +27,7 @@ ASSETS = {
     "/dashboard.css": ("dashboard.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/maintenance.js": ("maintenance.js", "text/javascript"),
+    "/simulations.js": ("simulations.js", "text/javascript"),
     "/copilot.js": ("copilot.js", "text/javascript"),
     "/topology.js": ("topology.js", "text/javascript"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
@@ -257,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         if frame is None:
             return self.respond(503, "text/plain", b"Waiting for telemetry")
         result = answer(frame, question, source=request["source"], now=now, focus=focus,
-                        port=self.server.copilot_port)
+                        port=self.server.copilot_port, simulation=self.server.simulations.latest)
         self.respond(200, "application/json", json.dumps(result, allow_nan=False).encode())
 
     def do_GET(self):
@@ -284,6 +286,8 @@ class Handler(BaseHTTPRequestHandler):
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":
             data = live.latest
+        elif target.path == "/api/simulations":
+            data = self.server.simulations.latest
         else:
             return self.respond(404, "text/plain", b"Not found")
         self.respond(200, "application/json", json.dumps(data, allow_nan=False).encode())
@@ -302,17 +306,23 @@ def main():
     parser.add_argument("--copilot-port", type=int, help="Local llama.cpp port for classifying dashboard questions")
     parser.add_argument("--history-dir", type=Path, default=DEFAULT_DIR, help="Local incident directory")
     parser.add_argument("--no-history", action="store_true", help="Keep incidents in memory only and skip the audit")
+    parser.add_argument("--simulation-interval", type=int, default=0,
+                        help="Seconds between synthetic training rounds (minimum 60, default off)")
     args = parser.parse_args()
     url = urlsplit(args.prometheus)
     if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
         parser.error("Provide an HTTP(S) Prometheus base URL without credentials")
     if args.interval < 1 or args.min_ues < int(args.expect_data or args.cloud_lab):
         parser.error("Invalid poll interval or registration floor")
+    if args.simulation_interval and (args.simulation_interval < 60 or args.no_history):
+        parser.error("Scheduled simulations require history and at least 60 seconds between rounds")
     if any(port is not None and not 1 <= port <= 65535 for port in (args.ai_port, args.copilot_port)):
         parser.error("Invalid local model port")
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.copilot_port = args.copilot_port
+        server.simulations = Simulations(None if args.no_history else args.history_dir, args.simulation_interval)
+        threading.Thread(target=server.simulations.run, daemon=True).start()
         server.live = Live(args.prometheus, monitor, args.interval, None if args.no_history else args.history_dir,
                            collect=reader(args.prometheus))
         if args.cloud_lab:

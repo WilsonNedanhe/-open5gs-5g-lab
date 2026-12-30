@@ -99,7 +99,7 @@ export function createCopilot({el,icon,when,age}){
   }
   function renderReply(container,answer){
     const mode={local_model:"Local AI + rules",rules:"Local rules",fallback:"Rule fallback"}[answer.method]
-    const label=answer.source==="demo"?"Simulated":"Prometheus"
+    const label=answer.intent==="simulation"?"Synthetic drills":answer.source==="demo"?"Simulated":"Prometheus"
     const head=node("div","chat-meta")
     head.append(symbol("sparkle",17),node("strong","","CoreScope"),node("span","",mode+" · "+label+" · "+when(answer.time)))
     container.replaceChildren(head,node("h3","",answer.title))
@@ -116,6 +116,12 @@ export function createCopilot({el,icon,when,age}){
       container.append(list)
     }
     const links=node("div","refs")
+    if(answer.intent==="simulation"){
+      const link=node("a","","View simulation lab")
+      link.href="#simulations"
+      link.append(symbol("right",14))
+      links.append(link)
+    }
     if(answer.focus.opened){
       const link=node("button","text-link","Open incident")
       link.prepend(symbol("activity",14))

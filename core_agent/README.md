@@ -81,6 +81,7 @@ incident shown above the question field to ask about another event.
 | How often has this happened? | Retained recoveries of the selected type and their median duration |
 | Can N4 be up while N6 fails? | Peer counts, session state, N3 traffic and private echo results |
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
+| How did the simulations perform? | The most recent synthetic round, missed faults, false alarms and verified recoveries |
 | Any maintenance forecasts? | The most recent hour of process limits and N3 return traffic, with a 15-minute projection horizon |
 | Is automation armed? | Latest local policy stage, fault observations and post-commit service checks |
 | What does PFCP do? | Local protocol notes and links to Open5GS documentation |
@@ -294,6 +295,99 @@ counts interrupted or unfinished windows. `median_lead_min` covers
 confirmed crossings only. A quiet backtest gives no estimate of warning
 precision or the fraction of faults caught. The backtest does not replay
 the live incident monitor or write any incident, approval or repair data.
+
+## Simulation lab
+
+Use **Forecasts → Simulation lab** to compare a maintenance forecast with a
+separate model that estimates the risk of a monitored fault. Select a signal
+and a scenario, hide the outcome, then reveal the next 15 minutes and two
+recovery observations. The trace shows the last 15 of the 45 input minutes.
+The vertical line marks the decision. Open the linked runbook for the
+relevant Open5GS checks. You can also ask the copilot “How did the
+simulations perform?”
+
+From the repository root on Linux, run a batch or opt in to scheduled rounds.
+
+```bash
+# Train six rounds, or continue from the last local checkpoint
+python3 -m core_agent.simulation --rounds 6
+
+# Inspect the latest round without training
+python3 -m core_agent.simulation --json
+
+# Start a dashboard that trains every 15 minutes while running
+python3 -m core_agent.dashboard --simulation-interval 900
+
+# Reproduce 42 rounds from the initial weights in memory, without writing a checkpoint
+python3 -m core_agent.simulation --benchmark 42
+```
+
+You can append `--simulation-interval 900` to an existing dashboard launch
+command. The minimum interval is 60 seconds. A worker checks for a due
+round every 15 seconds. After a pause it runs at most one overdue round.
+With scheduling off, the dashboard can still display results from the CLI.
+Both commands use `.corescope/` unless you specify the same `--history-dir`
+for each. `--no-history` disables the simulation view and cannot be combined
+with scheduled training. Training uses a POSIX file lock.
+
+`GET /api/simulations` returns the last completed summary and test cases.
+The API cannot initiate rounds or supply labels. The simulator generates
+all its inputs locally. It has no Prometheus, language model, network fault
+injection or repair calls. It never uses subscriber data. Only the
+simulator reads the learned weights. The live estimator, monitor and
+repair policy operate independently.
+
+### How to interpret a round
+
+Each round covers AMF, SMF, UPF and PCF descriptor usage and the N3
+egress-to-ingress ratio. Eight scenarios per signal cover steady load,
+a spike, steady and irregular pressure, early relief, a threshold crossing
+without a fault, abrupt failure and a telemetry gap. These are scripted
+conditions with randomized values and onset times. A case with no visible
+precursor can resemble healthy operation.
+
+| Question | Prediction at minute zero | Outcome measured through minute 15 |
+| --- | --- | --- |
+| Will the planning threshold be reached? | The existing maintenance estimator issues a forecast | The generated trace reaches 80% of the descriptor limit or falls to half the reference N3 ratio |
+| Will the monitor open an incident? | Estimated probability of at least 50% | An independent monitor detects the scripted failed metrics scrape or loss of N3 egress |
+
+A scrape failure confirms loss of metrics access only. Descriptor usage
+in these cases is the underlying generated trace, even while a scrape
+fails. The simulator schedules faults explicitly. It cannot establish
+whether descriptor pressure caused a failure. Each incident needs two
+distinct healthy observations for recovery. Coverage gaps and disagreements
+between the injection and monitor event are excluded from scoring and
+training. Recovery is reported separately from prediction accuracy.
+
+The learner makes one shuffled logistic regression pass over 80 training
+cases per round, normally 70 after exclusions. Its inputs are the existing
+forecast flag, distance to the boundary, directional slope and recent
+variation around the slope, plus a constant. The initial weights give
+about 80% risk with a forecast and 20% otherwise. Only training cases
+update weights. The candidate replaces the selected simulator model only
+if it lowers the Brier score on 40 separate validation cases with no
+increase in misses or false alarms. Otherwise the previous selection
+remains active while training continues from the candidate.
+
+Only after selection does the simulator generate 40 held-out test cases,
+normally 35 scored. The splits use separate seeds within the same scenario
+families. The Brier score is mean squared probability error, where lower
+is better. Precision is the fraction of warnings followed by the target.
+Recall is the fraction of observed positives anticipated. Median lead uses
+correct positive predictions only. Undefined measures appear as a dash.
+
+The benchmark compares the selected model at each round with the unchanged
+initial model on the same cases. It pools the test outcomes and breaks
+them down by scenario. A lower probability error can coexist with more
+misses. These results describe synthetic tests only. Use the historical
+backtest separately for observed threshold forecasts.
+
+The versioned `simulation.json` checkpoint contains numeric weights, counters
+and the latest 12 score entries. Updates replace the file atomically under
+`simulation.lock`. Test traces are regenerated from the round and seed on
+restart. If the file fails validation, the worker leaves it untouched and
+reports results unavailable. Inspect the file locally or use a new history
+directory for an independent experiment.
 
 ## N3 early warnings
 

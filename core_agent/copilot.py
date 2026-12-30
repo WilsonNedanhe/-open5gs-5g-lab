@@ -91,6 +91,8 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    if re.search(r"\b(simulations?|synthetic (?:tests?|drills?|results?)|simulation lab)\b", text):
+        return "simulation", "core", "rules"
     if re.search(r"\b(autonomy|autonomous|automation|automated|automatic|preapproval|armed|(?:repair|remediation) policy|policy (?:status|active))\b", text):
         return "policy", "core", "rules"
     if re.search(r"\b(maintenance|capacity|descriptors?|headroom|return ratio|forecasts?|predictions?|predictive)\b", text):
@@ -133,7 +135,7 @@ def number(key, value):
     return f"{value:.3g}" if abs(value) < 1 else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def answer(data, question, *, source, now, focus=None, port=None):
+def answer(data, question, *, source, now, focus=None, port=None, simulation=None):
     """Use one immutable dashboard frame. No fresh poll or model-written facts."""
     focus = focus or {}
     intent, topic, method = route(question, focus, port)
@@ -171,6 +173,21 @@ def answer(data, question, *, source, now, focus=None, port=None):
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "simulation":
+        stale = False
+        if not simulation or simulation["status"] != "ready":
+            return dict(reply("No simulation results available", "Check the Simulation lab for details.", refs=()), time=now)
+        fault, threshold = simulation["fault"], simulation["threshold"]
+        fact("Faults predicted", f"{fault['tp']} of {fault['tp'] + fault['fn']}")
+        fact("Missed faults", fault["fn"])
+        fact("False alarms", fault["fp"])
+        fact("Verified recoveries", f"{simulation['verified']} of {simulation['injected']} injected faults")
+        result = reply(f"Synthetic tests · Round {simulation['round']}",
+                       f"The simulator scored {fault['scored']} cases and excluded {fault['excluded']}. "
+                       "These results measure performance on generated telemetry only.",
+                       f"The maintenance forecast separately anticipated {threshold['tp']} of "
+                       f"{threshold['tp'] + threshold['fn']} planning threshold crossings.", refs=())
+        return dict(result, time=simulation["updated"])
     if intent == "policy":
         policy = data.get("policy")
         if stale or not policy or policy["stage"] in ("unavailable", "interrupted"):

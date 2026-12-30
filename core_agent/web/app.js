@@ -1,4 +1,5 @@
 import { renderMaintenance } from "./maintenance.js"
+import { createSimulations } from "./simulations.js"
 import { topology, nodes } from "./topology.js"
 import { createCopilot } from "./copilot.js"
 
@@ -607,15 +608,21 @@ function notify(message) {
   el("notice").hidden=false
   noticeTimer=setTimeout(()=>el("notice").hidden=true,3300)
 }
+const simulations=createSimulations(el("simulations"),get,icon)
 function navigate() {
-  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",runbooks:"Runbooks",copilot:"Telecom copilot"}
+  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
   document.title=pages[current]+" · CoreScope"
   for(const name of Object.keys(pages)) el(name).hidden=name!==current
-  document.querySelectorAll("nav a").forEach(a=>{
-    if(a.dataset.page===current) a.setAttribute("aria-current","page")
+  const synthetic=current==="simulations"
+  el("forecast-tabs").hidden=!synthetic && current!=="forecasts"
+  el("monitor-actions").hidden=synthetic
+  document.body.classList.toggle("synthetic",synthetic)
+  simulations(synthetic)
+  document.querySelectorAll("nav a,#forecast-tabs a").forEach(a=>{
+    if(a.hash==="#"+current || (synthetic && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
     else a.removeAttribute("aria-current")
   })
   window.scrollTo(0,0)

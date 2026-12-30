@@ -90,6 +90,14 @@ two isolated replays, or run `python3 -m core_agent.backtest --hours 6`
 to evaluate how many earlier warnings reached their thresholds.
 Forecasts provide preventive checks and cannot authorize a repair.
 
+Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
+to examine synthetic faults, compare predictions with monitor events and
+review recovery evidence. Run `python3 -m core_agent.simulation --rounds 6`
+on Linux or add `--simulation-interval 900` to the dashboard command for
+ongoing training. The [simulation guide](core_agent/README.md#simulation-lab)
+explains the validation checks and offline benchmark. Learning is isolated
+from live monitoring and repair decisions.
+
 ## Architecture
 
 ```mermaid

@@ -30,7 +30,7 @@
   <main class="wrap">
     <div class="heading">
       <h1 id="title">Network overview</h1>
-      <div class="actions">
+      <div id="monitor-actions" class="actions">
         <button id="pfcp" class="button" data-action="pfcp" hidden></button>
         <button id="probe" class="button" data-action="node" data-id="dn" hidden></button>
         <div class="source">
@@ -39,6 +39,10 @@
         </div>
         <button id="simulation" class="button primary" data-action="simulate"><span data-icon="play"></span>Simulate fault</button>
       </div>
+    </div>
+    <div id="forecast-tabs" hidden>
+      <a href="#forecasts"><span data-icon="trend"></span>Forecasts</a>
+      <a href="#simulations"><span data-icon="flask"></span>Simulation lab</a>
     </div>
     <div id="banner" role="status" hidden></div>
     <button id="forecast" data-action="forecast" hidden></button>
@@ -86,6 +90,7 @@
       <div class="panel" id="results"></div>
     </section>
     <section id="forecasts" hidden></section>
+    <section id="simulations" hidden></section>
     <section id="runbooks" hidden>
       <div class="filters">
         <p>Diagnostic checks and recovery criteria for the Open5GS lab.</p>
