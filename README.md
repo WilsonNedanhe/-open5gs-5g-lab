@@ -96,6 +96,14 @@ heartbeat timeouts, failed registrations, PDU setup timing and process
 load. The N4 and registration replays demonstrate how a warning can
 precede a fault and how the agent verifies recovery.
 
+Open **Forecasts → [Validation](http://127.0.0.1:3100/#validation)** to
+see how many warnings preceded a monitored service fault within 15 minutes.
+CoreScope compares [stricter thresholds](core_agent/README.md#prediction-validation)
+in parallel while keeping the existing alerts and repair rules in place.
+Try **Replay calibration** to see a proposed threshold withdrawn after a
+missed fault. Run `python3 -m core_agent.validation --json` to inspect the
+cloud dashboard's saved results.
+
 Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
 to examine synthetic faults, compare predictions with monitor events and
 review recovery evidence. Run `python3 -m core_agent.simulation --rounds 6`

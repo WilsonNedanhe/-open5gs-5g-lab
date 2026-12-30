@@ -82,6 +82,7 @@ incident shown above the question field to ask about another event.
 | Can N4 be up while N6 fails? | Peer counts, session state, N3 traffic and private echo results |
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
 | What is the fault risk? | Current heartbeat timeout reports, failed registrations, session setup delay, process load and the next checks |
+| How many false alarms? | Current and shadow warning scores, excluded observations and the current calibration decision |
 | How did the simulations perform? | The most recent synthetic round, missed faults, false alarms and verified recoveries |
 | Any maintenance forecasts? | The most recent hour of process limits and N3 return traffic, with a 15-minute projection horizon |
 | Is automation armed? | Latest local policy stage, fault observations and post-commit service checks |
@@ -359,6 +360,92 @@ about the future outcome to the advisory. This stress test measures how
 the rule behaves when extra indicators accompany a trend. It cannot
 establish independent predictive value on a live network. Abrupt cases
 without a precursor remain difficult to predict.
+
+## Prediction validation
+
+Open **Forecasts → [Validation](http://127.0.0.1:3100/#validation)** on
+the cloud lab dashboard. **Current** scores the multi-signal fault warning.
+**Shadow** records what a stricter rule would have decided at the same
+instant. Until a rule qualifies, both columns use the current rule.
+The comparison has no authority to open an incident, change an alert,
+approve a repair or verify recovery.
+
+The dashboard collects observations without a browser connected. Run
+one dashboard writer for each source and history directory. The following
+commands start the observer and inspect its checkpoint from another terminal.
+
+```bash
+python3 -m core_agent.dashboard --cloud-lab --interval 5
+python3 -m core_agent.validation --json
+```
+
+Match the dashboard's `--prometheus`, `--min-ues` and `--history-dir` if
+overridden. The reader marks snapshots older than 30 seconds stale.
+The dashboard saves the pending decision, last 192 scored windows, last
+12 exclusions and lifetime counts in a source-specific
+`.corescope/validation-*.json` file. A short restart resumes the same
+window. A damaged checkpoint stays untouched and the dashboard reports
+that only the current session is available. With `--no-history`, validation
+runs in memory and the CLI cannot read that session.
+
+### What gets scored
+
+- One 15-minute observation can be open at a time. It begins while the
+  service is healthy. A new warning replaces an unfinished quiet observation.
+  Repeated warnings keep the first warning's time and votes. This measures
+  warning episodes, so recall covers only faults during eligible observations.
+- The first newly opened registration, authentication, N4 association,
+  session, N3 traffic or N6 reachability incident closes the window.
+  The monitor must see new evidence after the decision and detect the
+  incident by the deadline. A hit means a service fault followed a warning.
+  The score cannot establish which symptom caused that fault.
+- A quiet window includes a watch without a confirmed warning. It requires
+  coverage of the risk signals, allowing an idle UE with an older paired
+  setup measurement. A clean outcome requires every monitored measurement
+  to reach the end of the window. A warning then counts as a false alarm.
+- The observer excludes controlled exercises, failed function scrapes,
+  missing or stale measurements, polling gaps over 20 seconds and uncertain
+  incident timing. Both five-minute assessments must start after a logged
+  exercise ends. Required live readings must be at most 15 seconds old.
+  Returning service still needs the monitor's usual recovery checks.
+
+The table covers the retained scored windows. Precision divides hits by
+warnings and recall divides hits by observed faults. A dash means there
+is no denominator or no observed lead time. Median lead measures the time
+from the frozen warning to monitor detection on hits. The validation JSON
+reports `lead` in seconds. `stricter_cases` counts scored windows that
+actually used a stricter shadow rule.
+
+### How calibration works
+
+Each group of 48 scored windows is split chronologically. The first 24
+select one candidate and the next 24 check it once. Each half needs at
+least four faults and eight clear outcomes. These are lab settings.
+
+Each candidate changes **one** requirement. The choices are two PFCP
+timeout reports, three registration failures, a 1.5-second setup time,
+two fresh signals or three persistent signals. A raised threshold must
+hold in both original readings for that signal to count. The other
+signals can still establish a warning. A candidate can only remove a
+warning that the current rule issued.
+
+The selection step chooses the largest reduction in false alarms among
+candidates that retain every current hit. The later check also requires
+fewer false alarms with every hit retained. A passing rule applies only
+to subsequent shadow observations. If it misses a fault anticipated by
+the current rule, the shadow returns to the current rule. Each new group
+of 48 gets a fresh decision. There is no automatic promotion to live use.
+
+Use **Replay calibration** or `python3 -m core_agent.validation --demo` to
+walk through four scripted stages, including a missed N4 fault. The replay
+uses separate in-memory data. For a wider synthetic comparison, the
+`calibration` section of `python3 -m core_agent.simulation --benchmark 42`
+scores each case before using its outcome in a later calibration batch.
+It starts from **Either warning**, always preserves a learned-model warning
+and can filter the additional multi-signal warnings. Synthetic faults
+include failed function scrapes. Live validation excludes those because
+a failed scrape alone cannot prove a service outage. These two sets of
+scores therefore cover different targets and must stay separate.
 
 ## Simulation lab
 

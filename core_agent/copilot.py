@@ -91,6 +91,9 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    if re.search(r"\b(calibrat(?:ion|ed|ing)|shadow (?:mode|rule|thresholds?)|false alarms?|"
+                 r"prediction (?:accuracy|validation|precision|recall)|missed warnings?)\b", text):
+        return "validation", "core", "rules"
     if re.search(r"\b(simulations?|synthetic (?:tests?|drills?|results?)|simulation lab)\b", text):
         return "simulation", "core", "rules"
     if re.search(r"\b(autonomy|autonomous|automation|automated|automatic|preapproval|armed|(?:repair|remediation) policy|policy (?:status|active))\b", text):
@@ -176,6 +179,23 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "validation":
+        result = data.get("validation")
+        if not result or stale or (live and not 0 <= now - result["last"] <= 30):
+            return reply("Validation unavailable", "Use the cloud lab or the calibration replay.", refs=())
+        baseline, shadow, selection = result["baseline"], result["shadow"], result["selection"]
+        fact("Scored windows", result["scored"])
+        fact("Excluded windows", result["excluded"])
+        fact("False alarms · current / shadow", f"{baseline['fp']} / {shadow['fp']}")
+        fact("Missed faults · current / shadow", f"{baseline['fn']} / {shadow['fn']}")
+        description = result["profiles"][selection["policy"]]
+        return reply("Prediction validation" if live else "Calibration replay",
+                     f"The shadow comparison uses {description}. Live warning and repair rules are unchanged.",
+                     "The candidate missed a fault and the shadow returned to the current rule."
+                     if selection["reason"] == "reverted" else "",
+                     "No scored faults yet. Recall is unknown." if baseline["recall"] is None else
+                     f"Current recall is {baseline['recall']:.1%}. Shadow recall is {shadow['recall']:.1%}.",
+                     "An observation is still pending." if result["pending"] else "", refs=())
     if intent == "simulation":
         stale = False
         if not simulation or simulation["status"] != "ready":

@@ -11,6 +11,7 @@ from pathlib import Path
 from random import Random
 from statistics import median
 
+from . import calibration as cal
 from .drills import PROFILES, VERSION, batch
 from .maintenance import HORIZON
 from .memory import DEFAULT_DIR
@@ -113,6 +114,23 @@ def initial_state():
     return dict(round=0, updated=0, trained=0, online=INITIAL, selected=INITIAL, history=[])
 
 
+def shadow_benchmark(cases):
+    """Walk forward in test order. The learned model always retains its vote."""
+    state = cal.new_state()
+    archive = []
+    for index, case in enumerate(cases, 1):
+        if not case["complete"]:
+            continue
+        now = index * (cal.SPAN + 60)
+        support = case["support"]
+        votes = list(cal.PROFILES) if case["risk"] >= .5 else support["votes"]
+        cal.issue(state, now, dict(votes=votes, persistent=support["signals"]))
+        delay = case["opened"]
+        cal.finish(state, now + (delay or HORIZON) * 60, case["incident"] if delay else "clear")
+        archive.append(state["rows"][-1])
+    return cal.comparison(archive)
+
+
 def benchmark(rounds):
     """Repeat from scratch in memory. Pair each prediction with the frozen initial model."""
     state = initial_state()
@@ -132,7 +150,7 @@ def benchmark(rounds):
 
     return dict(version=VERSION, synthetic=True, rounds=rounds, accepted=accepted,
                 trained=state["trained"], injected=injected, detected=detected, verified=verified,
-                threshold=score(tests), **compare(tests),
+                threshold=score(tests), **compare(tests), calibration=shadow_benchmark(tests),
                 profiles={name: compare([c for c in tests if c["profile"] == name]) for name in PROFILES})
 
 

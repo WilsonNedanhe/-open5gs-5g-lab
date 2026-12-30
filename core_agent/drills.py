@@ -121,7 +121,7 @@ def synthetic_signals(history, item, rng):
                     latency=1.4 if "setup" in mark else .35)
         row["probe", "setups"] = minute + 7
     advisory = risk.assess(rows, ORIGIN)
-    return dict(warning=advisory["state"] == "warning", signals=advisory["persistent"])
+    return dict(warning=advisory["state"] == "warning", signals=advisory["persistent"], votes=advisory["votes"])
 
 
 def exercise(key, samples, *, context=None):

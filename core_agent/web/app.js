@@ -1,3 +1,4 @@
+import { renderValidation } from "./validation.js"
 import { renderRisk } from "./risk.js"
 import { renderMaintenance } from "./maintenance.js"
 import { createSimulations } from "./simulations.js"
@@ -611,24 +612,26 @@ function notify(message) {
 }
 const simulations=createSimulations(el("simulations"),get,icon)
 function navigate() {
-  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
+  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",validation:"Prediction validation",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
   document.title=pages[current]+" · CoreScope"
   for(const name of Object.keys(pages)) el(name).hidden=name!==current
   const synthetic=current==="simulations"
-  el("forecast-tabs").hidden=!synthetic && current!=="forecasts" && current!=="risk"
+  const forecasting=["simulations","forecasts","risk","validation"].includes(current)
+  el("forecast-tabs").hidden=!forecasting
   el("monitor-actions").hidden=synthetic
   document.body.classList.toggle("synthetic",synthetic)
   simulations(synthetic)
   document.querySelectorAll("nav a,#forecast-tabs a").forEach(a=>{
-    if(a.hash==="#"+current || ((synthetic || current==="risk") && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
+    if(a.hash==="#"+current || (forecasting && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
     else a.removeAttribute("aria-current")
   })
   window.scrollTo(0,0)
 }
 function maintenance(){
+  renderValidation({panel:el("validation"),data,scenario,step,live:live(),offline,icon})
   renderRisk({panel:el("risk"),notice:el("risk-notice"),data,scenario,step,live:live(),offline,icon})
   renderMaintenance({panel:el("forecasts"),notice:el("maintenance-notice"),data,selected:signal,step,live:live(),offline,icon})
 }
@@ -746,11 +749,11 @@ document.addEventListener("click",async event=>{
   if(action==="practice"){
     closeDialog()
     await load("demo",id)
-    location.hash=id.startsWith("risk_")?"risk":"forecasts"
+    location.hash=id==="calibration"?"validation":id.startsWith("risk_")?"risk":"forecasts"
     window.scrollTo(0,0)
     return
   }
-  if(action==="next-minute" && !live() && data.prevention){
+  if(action==="next-minute" && !live() && (data.prevention || scenario==="calibration")){
     step=(step+1)%frames.length
     data=frames[step]
     signal=null

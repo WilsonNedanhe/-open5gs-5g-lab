@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import drills, risk
+from . import drills, risk, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .history import History
@@ -19,6 +19,7 @@ from .memory import DEFAULT_DIR
 from .monitor import Monitor
 from .runbooks import FUNCTIONS, GUIDES
 from .simulation import Simulations
+from .validation import Validator
 from .telemetry import Snapshot, TelemetryError, poll
 
 
@@ -28,6 +29,7 @@ ASSETS = {
     "/dashboard.css": ("dashboard.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/maintenance.js": ("maintenance.js", "text/javascript"),
+    "/validation.js": ("validation.js", "text/javascript"),
     "/risk.js": ("risk.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
     "/copilot.js": ("copilot.js", "text/javascript"),
@@ -70,6 +72,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    if fault == "calibration":
+        return validation_demo.replay(now)
     if fault in RISK:
         return risk_replay(fault, now)
     if fault in PREVENTION:
@@ -223,6 +227,7 @@ class Live:
         self.url = url
         self.history = History.persistent(monitor, url, directory, collect=collect)
         self.interval = interval
+        self.validation = Validator(self.history.checkpoint) if monitor.cloud_lab else None
         self.latest = None
 
     def refresh(self):
@@ -230,7 +235,11 @@ class Live:
             snapshot = poll(self.url, cloud_lab=self.history.monitor.cloud_lab)
         except TelemetryError:
             snapshot = Snapshot({}, {})
-        self.latest = self.history.observe(snapshot, time.time())
+        stamp = time.time()
+        frame = self.history.observe(snapshot, stamp)
+        if self.validation:
+            frame["validation"] = self.validation.update(self.history.report, snapshot, stamp)
+        self.latest = frame
 
     def run(self):
         while True:
@@ -258,7 +267,7 @@ def question_frame(request, current, now):
         raise ValueError
     if source == "demo":
         scenario, step, start = (request.get(k) for k in ("scenario", "step", "start"))
-        if (scenario not in (*FAULTS, *MULTIPLE, *PREVENTION, *RISK, "decline", "investigate")
+        if (scenario not in (*FAULTS, *MULTIPLE, *PREVENTION, *RISK, "calibration", "decline", "investigate")
                 or type(step) is not int or type(start) is not int or not 0 < start <= now + 30):
             raise ValueError
         frames = replay(scenario, start)
@@ -319,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif target.path == "/api/demo":
             fault = parse_qs(target.query).get("fault", ["authentication"])[0]
-            if fault not in FAULTS and fault not in MULTIPLE and fault not in (*PREVENTION, *RISK, "decline", "investigate"):
+            if fault not in FAULTS and fault not in MULTIPLE and fault not in (*PREVENTION, *RISK, "calibration", "decline", "investigate"):
                 return self.respond(400, "text/plain", b"Unknown demo scenario")
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":

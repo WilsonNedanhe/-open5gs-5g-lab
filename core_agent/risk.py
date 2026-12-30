@@ -6,6 +6,16 @@ from .runbooks import FUNCTIONS
 WINDOW = 5
 HORIZON = 15
 MIB = 1024 * 1024
+# Each alternative tightens just one condition. None can add a live warning.
+PROFILES = {
+    "default": "Current rule",
+    "pfcp": "2 heartbeat timeouts",
+    "registration": "3 registration failures",
+    "setup": "1.5 s PDU setup",
+    "fresh": "2 fresh signals",
+    "three": "3 persistent signals",
+}
+RAISED = {"pfcp": 2, "registration": 3, "setup": 1.5}
 FAMILIES = {
     "pfcp": ("PFCP heartbeat", "association", "Check the SMF and UPF heartbeat logs and both N4 peer gauges."),
     "registration": ("Registration", "registration", "Compare initial registration failures with AMF rejects and NGAP events."),
@@ -14,10 +24,10 @@ FAMILIES = {
 }
 
 
-def signal(key, value, detail, alert=False, available=True, guide=None):
+def signal(key, value, detail, alert=False, available=True, guide=None, reading=None):
     title, default, action = FAMILIES[key]
     return dict(id=key, title=title, value=value, detail=detail, alert=alert, available=available,
-                guide=guide or default, action=action)
+                guide=guide or default, action=action, reading=reading)
 
 
 def contiguous(rows, end):
@@ -58,9 +68,10 @@ def setup(rows, end):
         return signal("setup", "Unavailable", "No valid setup timing.", available=False)
     value = f"{latency * 1000:.0f} ms"
     if end - observed >= WINDOW * 60:
-        return signal("setup", "Idle", f"Last pair took {value} · outside the 5 min window.", available=False)
+        return dict(signal("setup", "Idle", f"Last pair took {value} · outside the 5 min window.",
+                           available=False), idle=True)
     return signal("setup", value, f"Latest request to accept · {end - int(observed)} s ago. Watch at 1 s.",
-                  latency >= 1)
+                  latency >= 1, reading=latency)
 
 
 def resources(rows):
@@ -112,8 +123,26 @@ def window(rows, end):
         if n is None:
             signals.append(signal(key, "Unavailable", "Counter missing or reset.", available=False))
         else:
-            signals.append(signal(key, str(n), f"{label.capitalize()} in 5 min. Watch at {threshold}.", n >= threshold))
+            signals.append(signal(key, str(n), f"{label.capitalize()} in 5 min. Watch at {threshold}.", n >= threshold, reading=n))
     return signals + [setup(rows, end), resources(rows)]
+
+
+def votes(previous, current, persistent, fresh):
+    """Replay stricter rules using exactly the two windows available at issue."""
+    if len(persistent) < 2 or not fresh:
+        return []
+    passed = ["default"]
+    for key, limit in RAISED.items():
+        retained = set(persistent)
+        if key in retained and any(s["reading"] < limit for s in previous + current if s["id"] == key):
+            retained.remove(key)
+        if len(retained) >= 2 and retained.intersection(fresh):
+            passed.append(key)
+    if len(fresh) >= 2:
+        passed.append("fresh")
+    if len(persistent) >= 3:
+        passed.append("three")
+    return passed
 
 
 def assess(rows, end):
@@ -146,4 +175,5 @@ def assess(rows, end):
     else:
         state, message = "quiet", "No combined warning in the latest five minutes."
     return dict(state=state, message=message, end=end, horizon=HORIZON, available=available,
-                active=active, persistent=persistent, fresh=fresh, signals=current)
+                active=active, persistent=persistent, fresh=fresh, signals=current,
+                votes=votes(previous, current, persistent, fresh))

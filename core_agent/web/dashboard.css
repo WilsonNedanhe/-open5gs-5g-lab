@@ -718,3 +718,67 @@ main:has(#risk:not([hidden])) #risk-notice,.synthetic #risk-notice{display:none}
   .risk-processes table{font-size:11px}
   .risk-processes th,.risk-processes td{padding:6px 2px}
 }
+
+/* Prospective validation. Both rule sets see the same observation windows. */
+.validation-tools,.validation-now,.validation-progress div,.validation-rule,.validation-meter div div{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.validation-tools{margin:0 0 var(--space);flex-wrap:wrap}
+#validation p,#validation li{font-size:13px}
+.validation-now{padding:22px 24px;background:linear-gradient(110deg,#fff 40%,#f1efff);gap:24px;flex-wrap:wrap}
+.validation-now h2{margin:10px 0 5px;font-size:22px}
+.validation-progress{width:min(100%,360px);color:var(--muted);font-size:12px}
+.validation-progress b,.validation-meter b{color:var(--ink);font-weight:600}
+.validation-progress div:first-child{font-size:13px}
+#validation progress{display:block;appearance:none;width:100%;height:8px;border:0;border-radius:10px;overflow:hidden;background:#e2e3f1;margin:11px 0;accent-color:var(--purple)}
+#validation progress::-webkit-progress-bar{background:#e2e3f1}
+#validation progress::-webkit-progress-value{background:var(--purple);border-radius:10px}
+.validation-panels{display:grid;grid-template-columns:1.12fr 1fr;gap:var(--space);margin:var(--space) 0}
+.validation-panels .panel{padding:21px 24px;min-width:0}
+#validation .section-title{padding:0 0 17px;flex-wrap:wrap}
+.validation-score table{width:100%;border-collapse:collapse;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.validation-score th{font-weight:510;color:#525c75}
+.validation-score th:first-child{text-align:left}
+.validation-score thead{background:#f6f7fc}
+.validation-score th,.validation-score td{border-bottom:1px solid var(--line);padding:9px 10px}
+.validation-score p{margin-top:14px}
+.validation-gate h3{font-size:19px;letter-spacing:-.55px;margin:2px 0 5px}
+.validation-rule,.validation-meter{margin:17px 0;color:var(--muted);font-size:13px}
+.validation-rule{background:#f5f3ff;padding:13px;border-radius:9px}
+.validation-rule strong{color:#573ace;text-align:right;font-weight:620}
+.validation-meter{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.validation-gate details{border-top:1px solid var(--line);margin-top:17px;padding-top:15px}
+.validation-gate summary{font-size:13px;font-weight:590;color:var(--purple);cursor:pointer}
+.validation-gate details p{margin-top:12px}
+.validation-gate ul{padding-left:18px;margin:7px 0 0}
+.validation-log{padding:21px 24px}
+.validation-entry{padding:14px 0;display:grid;grid-template-columns:1fr 1.4fr 1.2fr minmax(112px,auto);align-items:center;gap:16px;border-top:1px solid var(--line)}
+.validation-entry:last-child{padding-bottom:0}
+.validation-entry strong{font-size:13px;font-weight:580}
+.validation-entry small{display:block;margin-top:4px;color:var(--muted);font-size:12px}
+.validation-entry .status{justify-self:end}
+@media(max-width:950px){
+  .validation-panels{grid-template-columns:minmax(0,1fr)}
+  .validation-now{gap:18px}
+  .validation-progress{width:100%}
+}
+@media(max-width:680px){
+  .validation-log,.validation-now,.validation-panels .panel{padding:16px}
+  .validation-entry{grid-template-columns:1fr 1fr;gap:10px}
+  .validation-entry .status{grid-row:1;grid-column:2}
+  .validation-entry>div:first-child{grid-column:1/-1}
+  .validation-entry strong{font-size:12px}
+  .validation-score th,.validation-score td{font-size:12px;padding:9px 5px}
+  .validation-meter{font-size:12px}
+  .validation-meter div div{flex-wrap:wrap;gap:5px}
+  .validation-rule{font-size:12px}
+}
+@media(max-width:615px){
+  #forecast-tabs{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:4px}
+  #forecast-tabs a{justify-content:center;padding:9px 4px;font-size:13px}
+  #forecast-tabs a [data-icon]{display:inline-flex}
+}
+@media(max-width:365px){
+  #forecast-tabs a [data-icon]{display:none}
+  #forecast-tabs a{font-size:12px}
+  .validation-entry{grid-template-columns:minmax(0,1fr)}
+  .validation-entry .status{grid-column:1;grid-row:auto;justify-self:start}
+}
