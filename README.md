@@ -111,6 +111,14 @@ Try **Replay calibration** to see a proposed threshold withdrawn after a
 missed fault. Run `python3 -m core_agent.validation --json` to inspect the
 cloud dashboard's saved results.
 
+Choose **Validation → [By function](http://127.0.0.1:3100/#outcomes)**
+to compare AMF, SMF, UPF and PCF forecasts with subsequent measurements.
+CoreScope tests a [history adjustment](core_agent/README.md#function-validation)
+in shadow mode. Select **Replay N3 outage** to see an abrupt loss of return
+traffic, a missed prediction and two recovery checks. Ask the copilot
+“Review UPF outcomes” or inspect the saved results with
+`python3 -m core_agent.function_validation --json`.
+
 Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
 to examine synthetic faults, compare predictions with monitor events and
 review recovery evidence. Run `python3 -m core_agent.simulation --rounds 6`

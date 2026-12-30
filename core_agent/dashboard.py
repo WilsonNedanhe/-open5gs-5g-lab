@@ -11,14 +11,16 @@ from pathlib import Path
 from random import Random
 from urllib.parse import parse_qs, urlsplit
 
-from . import drills, function_models, function_study, risk, validation_demo
+from . import drills, function_audit, function_models, function_study, risk, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
+from .function_validation import Observer
 from .history import History
 from .maintenance import Maintenance, analyze
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
 from .runbooks import FUNCTIONS, GUIDANCE
+from .service_watch import ServiceWatch, archive
 from .simulation import Simulations
 from .validation import Validator
 from .telemetry import Snapshot, TelemetryError, poll
@@ -32,6 +34,7 @@ ASSETS = {
     "/maintenance.js": ("maintenance.js", "text/javascript"),
     "/validation.js": ("validation.js", "text/javascript"),
     "/risk.js": ("risk.js", "text/javascript"),
+    "/outcomes.js": ("outcomes.js", "text/javascript"),
     "/functions.js": ("functions.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
     "/copilot.js": ("copilot.js", "text/javascript"),
@@ -60,7 +63,7 @@ MULTIPLE = {
     "n4_echo": "Separate N4 and N6 faults",
 }
 
-SCENARIOS = (*FAULTS, *MULTIPLE, *PREVENTION, *RISK, *FUNCTION_REPLAYS, "calibration", "decline", "investigate")
+SCENARIOS = (*FAULTS, *MULTIPLE, *PREVENTION, *RISK, *FUNCTION_REPLAYS, "abrupt", "calibration", "decline", "investigate")
 
 # Event times relative to a simulated observation, independent of live logs.
 DEMO_LOGS = {
@@ -77,6 +80,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    if fault == "abrupt":
+        return function_audit.replay(now)
     if fault in FUNCTION_REPLAYS:
         return function_replay(FUNCTION_REPLAYS[fault], now)
     if fault == "calibration":
@@ -256,6 +261,8 @@ class Live:
         self.history = History.persistent(monitor, url, directory, collect=collect)
         self.interval = interval
         self.validation = Validator(self.history.checkpoint) if monitor.cloud_lab else None
+        self.service_watch = ServiceWatch() if monitor.cloud_lab else None
+        self.outcomes = Observer(self.history.checkpoint) if monitor.cloud_lab else None
         self.latest = None
 
     def refresh(self):
@@ -267,6 +274,9 @@ class Live:
         frame = self.history.observe(snapshot, stamp)
         if self.validation:
             frame["validation"] = self.validation.update(self.history.report, snapshot, stamp)
+            watch = self.service_watch.update(snapshot, stamp)
+            observed = self.outcomes.update(self.history.report, snapshot, stamp, watch)
+            frame["function_validation"] = dict(observed, watch=watch, archive=archive(self.history.resolved))
         self.latest = frame
 
     def run(self):

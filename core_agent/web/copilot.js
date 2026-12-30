@@ -116,6 +116,14 @@ export function createCopilot({el,icon,when,age}){
       container.append(list)
     }
     const links=node("div","refs")
+    if(answer.intent==="outcomes"){
+      const link=node("a","","Review function validation")
+      link.href="#outcomes"
+      link.dataset.action="choose-function"
+      link.dataset.id=answer.focus.topic
+      link.append(symbol("right",14))
+      links.append(link)
+    }
     if(answer.intent==="functions"){
       const link=node("a","","Review function forecasts")
       link.href="#functions"

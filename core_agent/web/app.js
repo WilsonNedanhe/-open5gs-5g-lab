@@ -1,3 +1,4 @@
+import { renderOutcomes } from "./outcomes.js"
 import { renderValidation } from "./validation.js"
 import { renderFunctions } from "./functions.js"
 import { renderRisk } from "./risk.js"
@@ -613,25 +614,27 @@ function notify(message) {
 }
 const simulations=createSimulations(el("simulations"),get,icon)
 function navigate() {
-  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",functions:"Function forecasts",validation:"Prediction validation",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
+  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",functions:"Function forecasts",validation:"Prediction validation",outcomes:"Function validation",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
   document.title=pages[current]+" · CoreScope"
   for(const name of Object.keys(pages)) el(name).hidden=name!==current
   const synthetic=current==="simulations"
-  const forecasting=["simulations","forecasts","risk","functions","validation"].includes(current)
+  const forecasting=["simulations","forecasts","risk","functions","validation","outcomes"].includes(current)
   el("forecast-tabs").hidden=!forecasting
+  el("validation-tabs").hidden=!(current==="validation" || current==="outcomes")
   el("monitor-actions").hidden=synthetic
   document.body.classList.toggle("synthetic",synthetic)
   simulations(synthetic)
-  document.querySelectorAll("nav a,#forecast-tabs a").forEach(a=>{
-    if(a.hash==="#"+current || (forecasting && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
+  document.querySelectorAll("nav a,#forecast-tabs a,#validation-tabs a").forEach(a=>{
+    if(a.hash==="#"+current || (current==="outcomes" && a.matches('#forecast-tabs [href="#validation"]')) || (forecasting && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
     else a.removeAttribute("aria-current")
   })
   window.scrollTo(0,0)
 }
 function maintenance(){
+  renderOutcomes({panel:el("outcomes"),notice:el("service-notice"),data,selected:selectedFunction,step,live:live(),offline,icon})
   renderFunctions({panel:el("functions"),data,selected:selectedFunction,step,live:live(),offline,icon})
   renderValidation({panel:el("validation"),data,scenario,step,live:live(),offline,icon})
   renderRisk({panel:el("risk"),notice:el("risk-notice"),data,scenario,step,live:live(),offline,icon})
@@ -748,20 +751,26 @@ document.addEventListener("click",async event=>{
     return
   }
   if(action==="signal"){signal=id;maintenance();return}
+  if(action==="select-outcome"){
+    selectedFunction=id
+    maintenance()
+    if(target.tagName==="BUTTON")el("outcomes").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
+    return
+  }
   if(action==="choose-function"){
     selectedFunction=id
     maintenance()
-    if(target.tagName==="BUTTON")el("functions").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
+    if(target.tagName==="BUTTON")el(location.hash==="#outcomes"?"outcomes":"functions").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
     return
   }
   if(action==="practice"){
     closeDialog()
     await load("demo",id)
-    location.hash=id.startsWith("predict_")?"functions":id==="calibration"?"validation":id.startsWith("risk_")?"risk":"forecasts"
+    location.hash=id==="abrupt"?"outcomes":id.startsWith("predict_")?"functions":id==="calibration"?"validation":id.startsWith("risk_")?"risk":"forecasts"
     window.scrollTo(0,0)
     return
   }
-  if(action==="next-minute" && !live() && (data.prevention || scenario==="calibration")){
+  if(action==="next-minute" && !live() && (data.prevention || scenario==="calibration" || scenario==="abrupt")){
     step=(step+1)%frames.length
     data=frames[step]
     signal=null

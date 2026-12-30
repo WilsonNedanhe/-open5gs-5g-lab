@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from core_agent import ranges
@@ -23,6 +23,7 @@ PROMETHEUS = os.getenv("PROMETHEUS_BIN") or shutil.which("prometheus")
 class Targets(BaseHTTPRequestHandler):
     def do_GET(self):
         count = self.server.registered
+        duplicate = 'corescope_n3_rx_packets_total{extra="1"} 4\n' if self.server.duplicate_rx else ''
         bodies = {
             "/amf": (
                 f'fivegs_amffunction_rm_registeredsubnbr{{plmnid="test"}} {count}\n'
@@ -61,8 +62,9 @@ class Targets(BaseHTTPRequestHandler):
                 'fivegs_pcffunction_pa_policysmassosucc 4\n'
             ),
             "/probe": (
-                f'corescope_n3_rx_packets_total {time.monotonic():.3f}\n'
-                f'corescope_n3_tx_packets_total {time.monotonic():.3f}\n'
+                f'corescope_n3_rx_packets_total {int(time.monotonic()*100)}\n'
+                f'corescope_n3_tx_packets_total {int(time.monotonic()*100)}\n'
+                f'{duplicate}'
                 'corescope_pfcp_heartbeat_timeouts_total 1\n'
                 'corescope_registration_failures_total 2\n'
                 'corescope_pdu_setups_total 3\n'
@@ -90,7 +92,8 @@ class Targets(BaseHTTPRequestHandler):
 @unittest.skipUnless(PROMETHEUS, "set PROMETHEUS_BIN to test real PromQL")
 class PrometheusIntegration(unittest.TestCase):
     def test_registration_loss_and_recovery(self):
-        with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Targets) as targets:
+        with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 0), Targets) as targets:
+            targets.duplicate_rx = False
             targets.registered = 0
             targets.measured = int(time.time()) - 2
             threading.Thread(target=targets.serve_forever, daemon=True).start()
@@ -157,7 +160,10 @@ class PrometheusIntegration(unittest.TestCase):
                 self.assertEqual(cloud.trial.id, 13579)
                 self.assertEqual(cloud.trial.stage, "verifying")
                 self.assertEqual(cloud.trial.probe_started, targets.measured - 1)
-                for key in ("n6_success", "n3_in_pps", "n3_out_pps"):
+                self.assertEqual(cloud.values["policies"], 4)
+                probe = ("n6_success", "n3_in_pps", "n3_out_pps", "n3_rx_total", "n3_tx_total")
+                for key in probe:
+                    self.assertGreater(cloud.values[key], 0)
                     self.assertEqual(cloud.stamps[key], targets.measured)
                 # Validate the exact range query against actual Prometheus.
                 # The fixture starts mid-second. Wait until ten actual scrapes
@@ -181,6 +187,15 @@ class PrometheusIntegration(unittest.TestCase):
                 self.assertEqual(row["smf", "limit"], 1024)
                 self.assertEqual(row["probe", "drill"], 1)
                 self.assertEqual(row["probe", "checked"], targets.measured)
+                # An extra counter series makes the rapid check ambiguous.
+                targets.duplicate_rx = True
+                deadline = time.monotonic() + 4
+                while "n3_rx_total" in cloud.values and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                    cloud = poll("http://" + address, cloud_lab=True)
+                self.assertNotIn("n3_rx_total", cloud.values)
+                self.assertIn("n3_tx_total", cloud.values)
+                self.assertEqual(cloud.values["n6_success"], 1)
                 targets.measured -= 60
                 deadline = time.monotonic() + 4
                 while "n6_success" in cloud.values and time.monotonic() < deadline:
@@ -189,7 +204,7 @@ class PrometheusIntegration(unittest.TestCase):
                 self.assertEqual(cloud.values["upf"], 1)
                 self.assertFalse(cloud.log_times)
                 self.assertIsNone(cloud.trial)
-                self.assertTrue({"n6_success", "n3_in_pps", "n3_out_pps"}.isdisjoint(cloud.values))
+                self.assertTrue(set(probe).isdisjoint(cloud.values))
             finally:
                 process.terminate()
                 process.wait(timeout=5)

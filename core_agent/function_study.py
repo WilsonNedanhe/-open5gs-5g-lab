@@ -7,6 +7,7 @@ from statistics import median
 
 from . import drills, function_models as fm
 from .runbooks import FUNCTIONS
+from .function_models import occurred
 
 
 PROFILES = ("steady", "burst", "resource", "service", "progressive", "relief", "abrupt", "gap")
@@ -56,26 +57,12 @@ def prefix(nf, end, profile, rng, load=None):
 def observation(nf, fault):
     values = dict(drills.snapshot("amf", 0, 10, False).values, policies=4)
     if fault:
-        values[{"amf": "registered", "smf": "sessions", "upf": "n3_out_pps", "pcf": "policies"}[nf]] = 0
+        values[fm.OUTCOME_KEYS[nf]] = 0
         if nf == "amf":
             values["sessions"] = 0
         if nf in ("amf", "smf"):
             values.update(n3_in_pps=0, n3_out_pps=0)
     return values
-
-
-def occurred(nf, values):
-    """A failure of a prerequisite or missing target is an unknown outcome."""
-    if not values or values.get(nf) != 1:
-        return None
-    key = {"amf": "registered", "smf": "sessions", "upf": "n3_out_pps", "pcf": "policies"}[nf]
-    if key not in values or (nf != "amf" and not values.get("registered")):
-        return None
-    if nf in ("pcf", "upf") and not values.get("sessions"):
-        return None
-    if nf == "upf" and not values.get("n3_in_pps"):
-        return None
-    return values[key] == 0
 
 
 def outcome(nf, future):

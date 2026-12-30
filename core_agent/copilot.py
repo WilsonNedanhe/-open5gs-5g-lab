@@ -91,6 +91,11 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    named = set(re.findall(r"\b(amf|smf|upf|pcf)\b", text))
+    if (re.search(r"\b(return stall|n3 stall|fast detection|(?:abrupt|sudden) (?:n3|upf|faults?))\b", text)
+            or (named or re.search(r"\b(functions?|nfs?)\b", text)) and
+            re.search(r"\b(validation|outcomes?|learned|learning|false alarms?|accuracy|misses|recall|precision)\b", text)):
+        return "outcomes", next(iter(named)) if len(named) == 1 else "core", "rules"
     if re.search(r"\b(calibrat(?:ion|ed|ing)|shadow (?:mode|rule|thresholds?)|false alarms?|"
                  r"prediction (?:accuracy|validation|precision|recall)|missed warnings?)\b", text):
         return "validation", "core", "rules"
@@ -98,7 +103,6 @@ def route(question, focus, port):
         return "simulation", "core", "rules"
     if re.search(r"\b(autonomy|autonomous|automation|automated|automatic|preapproval|armed|(?:repair|remediation) policy|policy (?:status|active))\b", text):
         return "policy", "core", "rules"
-    named = set(re.findall(r"\b(amf|smf|upf|pcf)\b", text))
     if ((named or re.search(r"\b(functions?|nfs?)\b", text))
             and re.search(r"\b(risks?|forecasts?|predict\w*|confidence|likely to fail)\b", text)
             and not re.search(r"\b(capacity|maintenance|descriptor\w*|headroom)\b", text)):
@@ -282,6 +286,42 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
             fact(" + ".join(NAMES[k] for k in (group["lead"], *group["related"])), group["reason"])
         return reply("Concurrent faults", "Each fault requires its own recovery checks." if facts else
                      "No concurrent failures are grouped in this observation.")
+    if intent == "outcomes":
+        result = data.get("function_validation")
+        if not result or stale or live and not 0 <= now - result["last"] <= 30:
+            return reply("Function validation unavailable", "Wait for a fresh cloud lab poll or try the N3 replay.",
+                         refs=())
+        items = result["items"]
+        watch = result["watch"]
+        n3 = watch["n3"]
+        note = {"stall": f"N3 return stall. {n3.get('packets')} packets arrived without returns. "
+                         "This is a detection after the change.",
+                "checking": "N3 return traffic resumed once. Waiting for another independent reading.",
+                "watch": "One-way N3 activity needs more evidence.",
+                "flowing": "N3 counters are advancing in both directions."}.get(n3["state"],
+                    "The rapid N3 check lacks a continuous two-way baseline.")
+        for nf, item in items.items():
+            if topic in ("core", nf):
+                b = item["baseline"]
+                state = watch["targets"][nf]["state"]
+                if nf == "upf" and state == "clear" and n3["state"] in ("stall", "watch", "checking"):
+                    state = n3["state"]
+                fact(nf.upper() + " · " + state,
+                     f"{b['tp']} hits · {b['fp']} false alarms · {b['fn']} misses · {b['tn']} correct negatives")
+        if topic in items:
+            item = items[topic]
+            p, b, shadow = item["pending"], item["baseline"], item["shadow"]
+            return reply(topic.upper() + " · function validation",
+                         f"{item['scored']} scored windows. {sum(item['excluded'].values())} excluded in total.",
+                         f"Pending scores are {p['score']*100:.1f} current and {p['shadow']*100:.1f} in shadow."
+                         if p else "No pending forecast.",
+                         "Recall is unknown until a target event occurs." if b["recall"] is None else
+                         f"Recall is {b['recall']:.1%} current and {shadow['recall']:.1%} in shadow.",
+                         f"Shadow learning applied to {item['adapted']} scored windows. Live rules are unchanged.",
+                         note if topic == "upf" else "", refs=())
+        return reply("Function validation", note,
+                     "Only the original forecasts count toward live prediction scores. Rapid observations cannot earn a hit.",
+                     prompts=[f"Review {nf.upper()} outcomes" for nf in FUNCTIONS], refs=())
     if intent == "functions":
         plan = data.get("prevention") or {}
         result = plan.get("functions")

@@ -183,6 +183,23 @@ def load_models():
         return {}
 
 
+OUTCOME_KEYS = dict(amf="registered", smf="sessions", upf="n3_out_pps", pcf="policies")
+
+
+def occurred(nf, values):
+    """A failure of a prerequisite or missing target is an unknown outcome."""
+    if not values or values.get(nf) != 1:
+        return None
+    key = OUTCOME_KEYS[nf]
+    if key not in values or (nf != "amf" and not values.get("registered")):
+        return None
+    if nf in ("pcf", "upf") and not values.get("sessions"):
+        return None
+    if nf == "upf" and not values.get("n3_in_pps"):
+        return None
+    return values[key] == 0
+
+
 def context(nf, last):
     if nf == "upf":
         return f'{last["probe", "rx"]:.2f} in · {last["probe", "tx"]:.2f} out (pkt/s)'

@@ -58,18 +58,22 @@ PFCP_SIGNALS = {
     "upf_peers": ("upf", "pfcp_peers_active", "min({})"),
 }
 
+POLICY_SIGNAL = {"policies": ("pcf", "fivegs_pcffunction_pa_sessionnbr", "sum({})")}
+
 CLOUD_SIGNALS = {
     # Open5GS 2.7.6 exports two unmaintained packet counters. Measure the
     # dedicated UPF-side N3 interface in the guest instead.
     "n3_in_pps": ("corescope_n3_rx_packets_total", "sum(rate({}[1m]))"),
     "n3_out_pps": ("corescope_n3_tx_packets_total", "sum(rate({}[1m]))"),
     "n6_success": ("corescope_ue_n6_success", "min({})"),
+    "n3_rx_total": ("corescope_n3_rx_packets_total", "sum({})"),
+    "n3_tx_total": ("corescope_n3_tx_packets_total", "sum({})"),
 }
 
 
 def query(cloud_lab: bool = False) -> str:
     parts = []
-    signals = SIGNALS | PFCP_SIGNALS if cloud_lab else SIGNALS
+    signals = SIGNALS | PFCP_SIGNALS | POLICY_SIGNAL if cloud_lab else SIGNALS
     for name, (job, metric, aggregation) in signals.items():
         if cloud_lab and name in CLOUD_SIGNALS:
             continue
@@ -84,6 +88,11 @@ def query(cloud_lab: bool = False) -> str:
         measured = f"min(corescope_ue_n6_checked_seconds{job}) and (min(up{job}) == 1)"
         for name, (metric, aggregation) in CLOUD_SIGNALS.items():
             value = aggregation.format(metric + job)
+            if name in ("n3_rx_total", "n3_tx_total"):
+                # A pair of counter deltas must describe one interface on one probe.
+                value += (f" and (count(up{job}) == 1)"
+                          f" and (count({metric}{job}) == 1)"
+                          f" and (count(corescope_ue_n6_checked_seconds{job}) == 1)")
             parts.append(f'label_replace({value}, "signal", "{name}", "", ".*")')
             parts.append(f'label_replace({measured}, "signal", "{name}_ts", "", ".*")')
         # Keep only the fixed event label and the latest receipt time.
@@ -130,14 +139,14 @@ def parse(payload: dict, now: float) -> Snapshot:
         samples[label] = float(row["value"][1])
 
     values, stamps = {}, {}
-    for name in (*SIGNALS, *PFCP_SIGNALS, "n6_success"):
+    for name in SIGNALS | PFCP_SIGNALS | POLICY_SIGNAL | CLOUD_SIGNALS:
         value = samples.get(name)
         stamp = samples.get(name + "_ts")
         if value is None or stamp is None or not 0 <= now - stamp <= 30:
             continue
         if not math.isfinite(value) or value < 0 or (name in (*FUNCTIONS, "n6_success") and value not in (0, 1)):
             continue
-        if name in PFCP_SIGNALS and not value.is_integer():
+        if name in (*PFCP_SIGNALS, "policies", "n3_rx_total", "n3_tx_total") and not value.is_integer():
             continue
         values[name], stamps[name] = value, stamp
     published = samples.get("published", 0)

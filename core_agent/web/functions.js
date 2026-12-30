@@ -78,7 +78,8 @@ export function renderFunctions({panel,data,selected,step,live,offline,icon}){
   const expanded=panel.querySelector("details[open]")
   const focused=panel.contains(document.activeElement)?document.activeElement:null
   panel.innerHTML=replay(trace,data.series.at(-1).metrics,step,icon)+`<div class="nf-intro"><div class="risk-caption">${icon("clock",16)}${trace?"Original forecast · ":""}${result.horizon}-minute outlook · ${clock(result.end)} · ${result.ready} of 4 scored</div>
-    <p>Trained on simulations. Scores indicate relative risk. Live accuracy is unknown.</p></div>
+    <p>Trained on simulations. Scores indicate relative risk. Live accuracy is unknown.</p>
+    ${live?`<a class="text-link" data-action="choose-function" data-id="${item.id}" href="#outcomes">Review outcomes ${icon("right",14)}</a>`:""}</div>
     <div class="nf-cards">${result.items.map(r=>card(r,item.id,icon)).join("")}</div>`+detail(item,icon,expanded)+chooser
   if(focused){
     const controls=panel.querySelectorAll("button,summary")

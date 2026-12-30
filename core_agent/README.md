@@ -83,6 +83,7 @@ incident shown above the question field to ask about another event.
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
 | What is the fault risk? | Current heartbeat timeout reports, failed registrations, session setup delay, process load and the next checks |
 | Which function is at risk? | Separate 15-minute AMF, SMF, UPF and PCF scores |
+| Review UPF outcomes | Recent prediction errors, shadow learning and the rapid N3 check |
 | What is the UPF risk? | N3 forecast, possible causes, Open5GS checks and agreement on a separate simulation set |
 | How many false alarms? | Current and shadow warning scores, excluded observations and the current calibration decision |
 | How did the simulations perform? | The most recent synthetic round, missed faults, false alarms and verified recoveries |
@@ -420,9 +421,9 @@ limit interpretation. The interval cannot account for differences between
 simulation and live deployment.
 
 These scores have no role in incident detection, approvals, repair or
-recovery decisions. **Validation** continues to score the separate
-multi-signal warning. **Simulation lab** continues to train its own model.
-Neither process updates the four function models.
+recovery decisions. **Validation** has separate views for combined
+warnings and individual function predictions. **Simulation lab** trains
+its own model. The four function models keep their original weights.
 
 ### Replays and reproducibility
 
@@ -457,6 +458,85 @@ The templates, pressure coupling and event frequencies are engineering
 assumptions. No subscriber records or live incident outcomes are used
 for training. The test and audit sets measure behavior under those same
 assumptions. Results cannot establish production precision or recall.
+
+## Function validation
+
+Choose **Forecasts → Validation → [By function](http://127.0.0.1:3100/#outcomes)**
+or ask “Review UPF outcomes”. The cloud dashboard records observations
+without a browser connected. Use one writer per source and history directory.
+
+```bash
+python3 -m core_agent.dashboard --cloud-lab --interval 5
+# Read the saved outcomes in a separate terminal
+python3 -m core_agent.function_validation --json
+# Run a synthetic study offline
+python3 -m core_agent.function_audit
+```
+
+The dashboard returns `function_validation` in `/api/live`. The CLI reads
+the dashboard checkpoint, with matching `--history-dir`, `--prometheus`
+and `--min-ues` settings. It marks data older than 30 seconds stale.
+The file `.corescope/functions-v*-*.json` separates model versions,
+sources and workloads. It contains pending scores, the last 96 completed
+windows per function and lifetime counts. A short restart resumes pending
+scores. Unreadable history stays untouched and the dashboard labels the
+session. A failed atomic save is retried at the next poll. With
+`--no-history`, all observations stay in memory.
+
+### Which forecasts count
+
+Each function starts a 15-minute observation when a current forecast
+is available on a clear poll. The first score at or above 50 can replace
+an unfinished lower score. An elevated prediction stays fixed until it
+closes or loses coverage. This samples non-overlapping windows for each
+function. It does not score every minute or every incident.
+
+The [four targets](#function-forecasts) are measured from later samples.
+AMF requires zero registered UEs. SMF requires zero PDU sessions with
+registration intact. With both registration and a session present, UPF
+requires a zero one-minute N3 egress rate with positive ingress, and
+PCF requires a zero policy session gauge. These are service indicators.
+Confirm PCF behavior with an independent policy transaction. A passing
+scrape alone cannot verify recovery.
+
+A target needs fresh evidence after issuance and within the deadline.
+A negative outcome needs every required measurement through the full
+horizon. Poll gaps over 20 seconds, readings older than 15 seconds, failed
+scrapes, missing dependencies, uncertain event timing and detected lab
+exercises exclude affected observations. An early N3 observation also
+blocks a new UPF prediction while the stall is under investigation.
+
+**Original** scores the frozen model. **Shadow** tests a local adjustment
+from earlier completed windows for that function in the same 25-point
+score band. It needs eight examples, including two events and two clear
+outcomes. On a 0–1 scale, the adjusted score is
+`(8 × original + earlier events) / (8 + earlier examples)`.
+Both decisions are frozen before the outcome is observed. Unpaired
+archived incidents contribute diagnostic context only. The incident
+summary filters recognized exercises and repair records. The dashboard
+shows hits, false alarms, misses, correct negatives, precision, recall,
+median lead on hits and mean squared probability error (Brier score,
+lower is better). Undefined rates stay blank. No score can approve
+a repair, change an alert threshold or close an incident.
+
+### Sudden loss of N3 returns
+
+The rapid check compares paired guest N3 RX and TX packet totals at
+distinct probe measurement times. Two intervals of bidirectional traffic
+establish a baseline. The detector flags a stall after at least two
+one-way intervals spanning ten seconds with at least three incoming
+packets in total. Recovery requires two fresh bidirectional intervals.
+Idle senders, stale probes, counter resets and changes in UE or session
+counts invalidate the baseline. This check assumes a bidirectional
+lab workload. A brief stall can resolve before the one-minute egress
+rate reaches zero. It does not isolate the cause to the UPF.
+
+**Replay N3 outage** simulates a low forecast, a stall seen at ten seconds,
+a zero one-minute egress rate at 60 seconds, and recovery checks at 65
+and 70 seconds. The prediction remains a miss. The offline audit uses
+separate seeded scenarios and an idealized trailing packet window. Real
+detection time depends on workload and scrape timing. Replay and audit
+data never enter live history.
 
 ## Prediction validation
 
