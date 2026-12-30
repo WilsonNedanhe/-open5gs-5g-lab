@@ -170,12 +170,14 @@ def observe(state, report, sample, stamp):
                 return
     if not eligible or risk["end"] <= state["minute"]:
         return
-    state["minute"] = risk["end"]
     warning = risk["state"] == "warning"
     pending = state["pending"]
     if pending and pending["votes"]:
         return
     if not pending or warning:
+        # Consume the forecast minute only when issued. The deadline can pass
+        # several polls before the last required measurement catches up.
+        state["minute"] = risk["end"]
         cal.issue(state, now, risk)
 
 

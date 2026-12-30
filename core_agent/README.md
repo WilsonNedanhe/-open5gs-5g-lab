@@ -403,6 +403,8 @@ runs in memory and the CLI cannot read that session.
   coverage of the risk signals, allowing an idle UE with an older paired
   setup measurement. A clean outcome requires every monitored measurement
   to reach the end of the window. A warning then counts as a false alarm.
+  When coverage catches up, the same poll can start the next eligible
+  observation without waiting for a new forecast minute.
 - The observer excludes controlled exercises, failed function scrapes,
   missing or stale measurements, polling gaps over 20 seconds and uncertain
   incident timing. Both five-minute assessments must start after a logged

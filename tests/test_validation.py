@@ -150,6 +150,21 @@ class Observations(unittest.TestCase):
             self.assertIsNone(result["baseline"]["recall"])
             self.assertIsNone(result["baseline"]["lead"])
 
+    def test_wait_for_lagging_source_then_start_next_observation_in_same_minute(self):
+        state = cal.new_state()
+        for i in range(5, cal.SPAN + 1, 5):
+            tick(state, i)
+        final = sample(START + cal.SPAN + 5)
+        final.stamps["upf_peers"] -= 1
+        tick(state, cal.SPAN + 5, snapshot=final)
+        self.assertEqual(state["completed"], 0)
+        tick(state, cal.SPAN + 10)
+        self.assertEqual(state["pending"]["start"], state["rows"][-1]["closed"])
+        tick(state, cal.SPAN + 15, snapshot=sample(START + cal.SPAN + 15, smf_peers=0))
+        self.assertEqual([r["outcome"] for r in state["rows"]], ["clear", "association"])
+        self.assertEqual(cal.summary(state)["baseline"]["fn"], 1)
+        self.assertTrue(validation.valid(state))
+
     def test_warning_supersedes_quiet_and_repetitions_do_not_move_decision(self):
         state = cal.new_state()
         for i in range(0, 126, 15):
