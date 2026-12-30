@@ -644,3 +644,77 @@ main:has(#forecasts:not([hidden])) #maintenance-notice{display:none}
   .trial-results{padding:12px}
   .trial-cards .metric-name{min-height:30px}
 }
+
+/* Multi-signal advisories share the forecast navigation and source selector. */
+#risk-notice{display:block;margin-bottom:var(--space);border:1px solid #f8dfb6;background:#fff5e4;color:#925712;font-size:13px;font-weight:560;border-radius:11px;padding:14px 17px}
+main:has(#risk:not([hidden])) #risk-notice,.synthetic #risk-notice{display:none}
+.risk-banner,.risk-caption,.risk-count,.risk-value,.risk-strip,.risk-key,.risk-key span{display:flex;align-items:center}
+.risk-banner{background:linear-gradient(110deg,#fff 35%,#f1efff);padding:23px 25px;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:var(--space)}
+.risk-banner.raised{background:linear-gradient(110deg,#fff 35%,#fff4e1);border-color:#f5dfbf}
+.risk-caption{gap:7px;font-size:12px;color:var(--purple);font-weight:600}
+.raised .risk-caption{color:#ae5c03}
+.risk-banner h2{margin:11px 0 4px;font-size:23px;letter-spacing:-.7px}
+.risk-count{font-size:12px;color:var(--muted)}
+.risk-count div{padding:0 19px;text-align:center}
+.risk-count div+div{border-left:1px solid #e1dfed}
+.risk-count strong{display:block;font-size:26px;letter-spacing:-.8px;font-weight:650;margin-bottom:5px;color:var(--ink)}
+.risk-grid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(280px,1fr);gap:var(--space);align-items:start}
+.risk-row{display:grid;grid-template-columns:1fr 1.4fr minmax(102px,.62fr);align-items:center;gap:18px;padding:19px 23px;border-top:1px solid var(--line)}
+.risk-value{gap:12px}
+.risk-value .square{flex-shrink:0}
+.risk-value small,.risk-key{color:var(--muted);font-size:12px}
+.risk-read strong,.risk-row h3,.risk-checks h3{font-size:14px;letter-spacing:-.2px;font-weight:620}
+#risk p{font-size:13px;margin-top:4px}
+#risk .risk-read p{font-size:12px;line-height:1.5}
+.risk-strip{gap:4px;height:32px}
+.risk-strip i,.risk-key i{border-radius:4px;background:#e1e5ef;width:100%;height:100%}
+.risk-strip .high,.risk-key .high{background:#f4a126}
+.risk-strip .ok,.risk-key .ok{background:#27b795}
+.risk-key{gap:10px 17px;flex-wrap:wrap;padding:18px 23px;border-top:1px solid var(--line)}
+.risk-key span{gap:6px}
+.risk-key i{width:10px;height:10px;border-radius:3px}
+.risk-checks,.risk-warmup{padding:0 24px 22px}
+.risk-checks>div,.risk-checks details{margin-top:17px;padding-top:16px;border-top:1px solid var(--line)}
+.risk-checks .text-link{margin-top:9px}
+.risk-checks summary{cursor:pointer;font-size:13px;color:var(--purple);font-weight:600}
+#risk details p{font-size:12px;margin-top:12px}
+.risk-empty{padding:26px}
+.risk-empty .text-link{margin-top:16px}
+@media(max-width:1050px){
+  .risk-grid{grid-template-columns:minmax(0,1fr)}
+  .risk-count div:first-child{padding-left:0}
+}
+@media(max-width:680px){
+  .risk-banner{padding:17px}
+  .risk-count{width:100%;justify-content:space-evenly}
+  .risk-count div{padding:0 12px;flex:1}
+  .risk-count strong{font-size:22px}
+  .risk-row{grid-template-columns:minmax(0,1fr) 108px;padding:15px 17px;gap:8px}
+  .risk-read{grid-column:1/-1;grid-row:2}
+  .risk-strip{height:23px}
+  .risk-key{padding:16px}
+  .risk-value .square{display:none}
+  .risk-checks{padding:0 17px 17px}
+}
+@media(max-width:475px){
+  #forecast-tabs{width:100%;gap:2px}
+  #forecast-tabs a{flex:auto;justify-content:center;padding:10px 3px;font-size:clamp(11px,3vw,13px)}
+  #forecast-tabs a [data-icon]{display:none}
+  .risk-count div{padding:0 6px;font-size:11px}
+  .risk-count div:first-child{padding-left:0}
+  .risk-count div:last-child{padding-right:0}
+  .risk-count strong{font-size:19px}
+  .risk-compare table th,.risk-compare table td{font-size:11px}
+}
+
+.risk-processes{border-top:1px solid var(--line);padding:16px 23px}
+.risk-processes summary{font-size:13px;font-weight:580;color:var(--purple);cursor:pointer}
+.risk-processes table{margin:12px 0;border-collapse:collapse;width:100%;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.risk-processes th,.risk-processes td{padding:9px 5px;border-bottom:1px solid var(--line)}
+.risk-processes th{font-weight:580;color:#535e77}
+.risk-processes th:first-child{text-align:left}
+@media(max-width:475px){
+  .risk-processes{padding:14px}
+  .risk-processes table{font-size:11px}
+  .risk-processes th,.risk-processes td{padding:6px 2px}
+}

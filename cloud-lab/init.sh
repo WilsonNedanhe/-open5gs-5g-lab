@@ -71,7 +71,7 @@ peer_mac=$(/sbin/ip netns exec gnb cat /sys/class/net/n3-gnb/address)
 # if the UE never gets a tunnel. The FIFO reader retains the original console.
 mkdir -p /run/events
 mkfifo /run/lab-log
-sh /events.sh /run/events < /run/lab-log &
+sh /events.sh /run/events /run/quality.prom < /run/lab-log &
 exec > /run/lab-log 2>&1
 httpd -p 10.0.2.15:9095 -h /probe
 publish() {
@@ -80,6 +80,9 @@ publish() {
         [ -f "$file" ] || continue
         printf 'corescope_event_time_seconds{event="%s"} %s\n' "${file##*/}" "$(cat "$file")" >> /probe/tmp
     done
+    if [ -f /run/quality.prom ]; then
+        cat /run/quality.prom >> /probe/tmp
+    fi
     if [ -f /run/measurement ]; then
         cat /run/measurement >> /probe/tmp
     fi

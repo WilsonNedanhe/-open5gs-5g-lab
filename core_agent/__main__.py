@@ -62,6 +62,12 @@ def display(report, as_json):
               f"At the current slope the rate could reach zero in {warning['seconds']} s.")
     if plan := report.get("prevention"):
         print(f"  Preventive maintenance · {plan['state']} · {plan.get('ready', 0)}/5 checks assessed")
+        if risk := plan.get("risk"):
+            print(f"  Multi-signal risk · {risk['state']} · {risk['message']}")
+            for reading in risk["signals"]:
+                print(f"    {reading['title']} · {reading['value']} · {reading['detail']}")
+                if reading["alert"]:
+                    print("    " + reading["action"])
         for item in plan.get("items", []):
             if item["state"] in ("stable", "learning"):
                 continue

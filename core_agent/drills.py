@@ -1,7 +1,9 @@
 """Deterministic telemetry for isolated, forward-only Open5GS exercises."""
 
 from random import Random
+from statistics import median
 
+from . import risk
 from .maintenance import HORIZON, assess
 from .monitor import Monitor
 from .runbooks import FUNCTIONS
@@ -89,7 +91,40 @@ def features(item):
             sign * item["slope"] / 3, min(roughness / 4, 2))
 
 
-def exercise(key, samples):
+def add_quality(row, stamp, *, timeouts=0, failures=0, latency=.35, observed=None, busy=None):
+    row["probe", "timeouts"] = timeouts
+    row["probe", "failures"] = failures
+    row["probe", "setups"] = 1
+    row["probe", "latency"] = latency
+    row["probe", "observed"] = stamp if observed is None else observed
+    for nf in FUNCTIONS:
+        row[nf, "cpu"] = .84 if nf == busy else .08
+        row[nf, "rss"] = 32 * risk.MIB
+
+
+def synthetic_signals(history, item, rng):
+    """Add context using observed drift only, before reading the first future sample."""
+    recent = item["series"][-10:]
+    direction = -1 if item["id"] == "n3" else 1
+    pressure = direction * (median(recent[-3:]) - median(recent[:3])) >= 15
+    # Deliberately include pressure that subsides and uncorroborated spikes.
+    count = rng.choice((0, 1, 2, 2, 3) if pressure else (0, 0, 1))
+    signals = rng.sample(list(risk.FAMILIES), count)
+    busy = rng.choice(FUNCTIONS)
+    rows = history[-7:]
+    onset = rng.randint(-3, -1)
+    for minute, row in enumerate(rows, -6):
+        mark = signals if minute >= onset else ()
+        stamp = ORIGIN + minute * 60
+        add_quality(row, stamp, timeouts=int("pfcp" in mark), failures=2 * int("registration" in mark),
+                    busy=busy if "resources" in mark else None,
+                    latency=1.4 if "setup" in mark else .35)
+        row["probe", "setups"] = minute + 7
+    advisory = risk.assess(rows, ORIGIN)
+    return dict(warning=advisory["state"] == "warning", signals=advisory["persistent"])
+
+
+def exercise(key, samples, *, context=None):
     samples = iter(samples)
     history = []
     for minute, value, _ in samples:
@@ -98,6 +133,7 @@ def exercise(key, samples):
             break
     item = assess(key, history, ORIGIN)
     inputs = features(item)
+    support = synthetic_signals(history, item, context) if context else None
     monitor = Monitor(cloud_lab=True)
     incident = "traffic" if key == "n3" else key
     opened = recovered = crossed = injected = None
@@ -124,7 +160,7 @@ def exercise(key, samples):
                 recovered = minute
     # A detector regression must never become a negative training example.
     complete = complete and len(future) >= HORIZON and opened == injected
-    return dict(key=key, title=item["title"], inputs=inputs, incident=incident,
+    return dict(key=key, title=item["title"], inputs=inputs, incident=incident, support=support,
                 forecast=item["state"] == "forecast", boundary=item["boundary"],
                 due=(item["due"] - ORIGIN) // 60 if item["due"] else None,
                 past=item["series"][-15:], future=future, complete=complete,
@@ -134,10 +170,11 @@ def exercise(key, samples):
 def batch(number, split, repeats=1):
     """New seeds for every round and split. All splits use the same scenario families."""
     cases = []
+    context = Random(f"support/1/{number}") if split == "test" else None
     for repeat in range(repeats):
         for key in SIGNALS:
             for profile, title in PROFILES.items():
                 rng = Random(f"{VERSION}/{number}/{split}/{repeat}/{key}/{profile}")
-                case = exercise(key, trace(key, profile, rng))
+                case = exercise(key, trace(key, profile, rng), context=context)
                 cases.append(dict(case, profile=profile, scenario=title))
     return cases

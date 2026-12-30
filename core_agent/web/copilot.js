@@ -116,6 +116,12 @@ export function createCopilot({el,icon,when,age}){
       container.append(list)
     }
     const links=node("div","refs")
+    if(answer.intent==="risk"){
+      const link=node("a","","Review fault risk")
+      link.href="#risk"
+      link.append(symbol("right",14))
+      links.append(link)
+    }
     if(answer.intent==="simulation"){
       const link=node("a","","View simulation lab")
       link.href="#simulations"

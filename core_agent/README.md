@@ -81,6 +81,7 @@ incident shown above the question field to ask about another event.
 | How often has this happened? | Retained recoveries of the selected type and their median duration |
 | Can N4 be up while N6 fails? | Peer counts, session state, N3 traffic and private echo results |
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
+| What is the fault risk? | Current heartbeat timeout reports, failed registrations, session setup delay, process load and the next checks |
 | How did the simulations perform? | The most recent synthetic round, missed faults, false alarms and verified recoveries |
 | Any maintenance forecasts? | The most recent hour of process limits and N3 return traffic, with a 15-minute projection horizon |
 | Is automation armed? | Latest local policy stage, fault observations and post-commit service checks |
@@ -295,6 +296,69 @@ counts interrupted or unfinished windows. `median_lead_min` covers
 confirmed crossings only. A quiet backtest gives no estimate of warning
 precision or the fraction of faults caught. The backtest does not replay
 the live incident monitor or write any incident, approval or repair data.
+
+## Multi-signal fault risk
+
+Open **Forecasts → [Fault risk](http://127.0.0.1:3100/#risk)** in the
+cloud lab, or ask the copilot “What is the fault risk?” The CLI exposes
+the same result in `prevention.risk` when started with `--cloud-lab`.
+The advisory is a rule for the next 15 minutes. It does not estimate a
+probability, open an incident, change an approval or run a repair.
+
+Select **N4 association** or **Registration** under **Try a replay** to
+walk through the five steps. The first pair of signals triggers a watch.
+A second reading supplies new evidence. The simulated monitor detects
+the failure five minutes later. One healthy observation starts verification
+and a second closes the incident. The dashboard separates this recovery
+evidence from the earlier risk assessment. Select **Live Prometheus** to
+return to the running lab.
+
+### What counts as a signal
+
+The following thresholds are lab settings. They have not been calibrated
+for an operator network. The agent compares six consecutive completed
+minute readings spanning five minutes. It needs a seventh reading to
+confirm a warning. Each history strip shows up to seven such assessments.
+
+| Signal | Elevated when | How to interpret it |
+| --- | --- | --- |
+| PFCP heartbeat | At least one explicit timeout report from SMF or UPF in five minutes | Both functions can log the same interruption. Zero reports gives no measurement of heartbeat round-trip time. |
+| Registration | The simulated UE logs at least two failed initial registration attempts in five minutes | Retries can come from the same UE. Requests without a success in the same window are insufficient to infer failure. |
+| PDU setup | The most recent measured time from a UE request to its accept is at least one second and less than five minutes old | The guest pairs only unambiguous observations. An idle UE has no recent timing. |
+| Process load | Two successive minutes on the same function with CPU at or above 75% of one core, descriptors at or above 80% of the process limit, or resident memory up at least 25% and 16 MiB from the start of the window | AMF, SMF, UPF and PCF measurements together count as one signal. Expand **Process measurements** to inspect the values. |
+
+Two different signals must remain elevated across consecutive assessments.
+One must supply fresh evidence, such as another timeout, another failure,
+a newly timed setup, or another high process reading. Two overlapping
+windows containing only the same old events cannot confirm a warning.
+A single elevated signal remains on watch. When there is insufficient
+coverage, missing and idle measurements stay visible as gaps.
+
+The historical request includes scrape counts, target timestamps and
+counter reset checks. A missing probe, stale measurement, exercise,
+failed scrape or changed process start time interrupts the window.
+The live assessment also pauses during active incidents, stale telemetry
+and workload transitions. Its status is independent of the longer
+descriptor and N3 forecast warmup.
+
+### Comparing warnings in the simulator
+
+Run `python3 -m core_agent.simulation --benchmark 42` to compare the
+existing fault predictor with **Either warning**. This column counts a
+single positive when either the selected model warns or the advisory
+rule confirms a warning. The comparison uses the same held-out cases,
+exclusions and outcomes. It does not change training or validation.
+There is no probability score for this combined decision.
+
+The additional synthetic channels use only the history before the
+decision, with a separate random stream. A directional change of 15
+percentage points between the medians of the first and last three of
+the ten recent samples permits multiple stress signals. Smaller changes
+permit at most one extra signal. The generator supplies no direct data
+about the future outcome to the advisory. This stress test measures how
+the rule behaves when extra indicators accompany a trend. It cannot
+establish independent predictive value on a live network. Abrupt cases
+without a precursor remain difficult to predict.
 
 ## Simulation lab
 

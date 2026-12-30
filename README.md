@@ -90,6 +90,12 @@ two isolated replays, or run `python3 -m core_agent.backtest --hours 6`
 to evaluate how many earlier warnings reached their thresholds.
 Forecasts provide preventive checks and cannot authorize a repair.
 
+Open **Forecasts → [Fault risk](http://127.0.0.1:3100/#risk)** to review
+[combined warnings](core_agent/README.md#multi-signal-fault-risk) from PFCP
+heartbeat timeouts, failed registrations, PDU setup timing and process
+load. The N4 and registration replays demonstrate how a warning can
+precede a fault and how the agent verifies recovery.
+
 Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
 to examine synthetic faults, compare predictions with monitor events and
 review recovery evidence. Run `python3 -m core_agent.simulation --rounds 6`

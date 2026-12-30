@@ -13,11 +13,13 @@ from .telemetry import TelemetryError
 MINUTES = 60
 JOBS = {"open5gs-" + nf: nf for nf in FUNCTIONS} | {"corescope-probe": "probe"}
 PROCESS = ("open", "limit", "boot")
-FIELDS = {nf: {"ok", *PROCESS} for nf in FUNCTIONS}
+FIELDS = {nf: {"ok", "cpu", "rss", *PROCESS} for nf in FUNCTIONS}
 FIELDS["amf"].add("registered")
 FIELDS["smf"].update(("sessions", "peers"))
 FIELDS["upf"].add("peers")
-FIELDS["probe"] = {"ok", "echo", "checked", "rx", "tx", "drill"}
+QUALITY = {"timeouts": "pfcp_heartbeat_timeouts_total", "failures": "registration_failures_total",
+           "setups": "pdu_setups_total", "latency": "pdu_setup_seconds", "observed": "pdu_setup_observed_seconds"}
+FIELDS["probe"] = {"ok", "echo", "checked", "rx", "tx", "drill", *QUALITY}
 
 
 def query():
@@ -41,6 +43,15 @@ def query():
         expr = f"{selector} and (timestamp({selector}) > time() - 15)"
         if name != "open":
             expr += f" and (changes({selector}[1m]) == 0)"
+        add(name, expr)
+    for name, selector in (("cpu", "process_cpu_seconds_total" + jobs),
+                           ("rss", "process_resident_memory_bytes" + jobs),
+                           *((k, "corescope_" + metric + probe) for k, metric in QUALITY.items())):
+        value = f"rate({selector}[1m])" if name == "cpu" else selector
+        expr = (f"{value} and (count_over_time({selector}[1m]) >= 10)"
+                f" and (timestamp({selector}) > time() - 15)")
+        if name in ("cpu", "timeouts", "failures", "setups"):
+            expr += f" and (resets({selector}[1m]) == 0)"
         add(name, expr)
     for key, selector in (
         ("registered", 'fivegs_amffunction_rm_registeredsubnbr{job="open5gs-amf"}'),

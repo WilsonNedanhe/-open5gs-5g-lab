@@ -71,6 +71,13 @@ def qualifies(prior, candidate):
             and candidate["fn"] <= prior["fn"])
 
 
+def combined(cases):
+    """Evaluate the union of warnings, which is a decision rather than a probability."""
+    result = summarize(cases, "opened", lambda c: int(c["risk"] >= .5 or c["support"]["warning"]))
+    del result["brier"]
+    return result
+
+
 def evaluate(number, weights):
     cases = batch(number, "test")
     results = dict(fault=score(cases, weights), initial=score(cases, INITIAL), threshold=score(cases), cases=[],
@@ -81,6 +88,7 @@ def evaluate(number, weights):
         public = {k: v for k, v in case.items() if k != "inputs"}
         results["cases"].append(dict(public, risk=probability(weights, case),
                                      initial_risk=probability(INITIAL, case)))
+    results["combined"] = combined(results["cases"])
     return results
 
 
@@ -120,7 +128,7 @@ def benchmark(rounds):
 
     def compare(cases):
         return dict(initial=summarize(cases, "opened", lambda c: c["initial_risk"]),
-                    fault=summarize(cases, "opened", lambda c: c["risk"]))
+                    fault=summarize(cases, "opened", lambda c: c["risk"]), combined=combined(cases))
 
     return dict(version=VERSION, synthetic=True, rounds=rounds, accepted=accepted,
                 trained=state["trained"], injected=injected, detected=detected, verified=verified,
@@ -268,7 +276,7 @@ def main():
         print("No simulations yet. Use --rounds 1 to train.")
     else:
         print(f"Synthetic round {report['round']} · {report['trained']} training examples")
-        for key in ("threshold", "fault"):
+        for key in ("threshold", "fault", "combined"):
             s = report[key]
             print(f"{key} · {s['tp']} hits · {s['fn']} misses · {s['fp']} false alarms · "
                   f"{s['tn']} correct negatives · {s['excluded']} excluded")

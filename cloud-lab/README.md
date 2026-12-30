@@ -72,6 +72,36 @@ fixed list. Prometheus and the dashboard receive no raw log lines from the
 classifier. Keep Docker logs private because they can contain subscriber
 identifiers. Recheck the message patterns when upgrading either release.
 
+## Fault risk measurements
+
+The [Fault risk view](../core_agent/README.md#multi-signal-fault-risk)
+uses the same five-second scrapes. The guest classifier exposes the
+following aggregate measurements alongside the existing event timestamps.
+They have no subscriber, address or free-text labels.
+
+| Metric | Source |
+| --- | --- |
+| `corescope_pfcp_heartbeat_timeouts_total` | Explicit SMF or UPF reports of a missing PFCP heartbeat. Generic de-associations do not increment it. |
+| `corescope_registration_failures_total` | UERANSIM initial registration failures |
+| `corescope_pdu_setups_total` | Count of measured PDU session request and accept pairs |
+| `corescope_pdu_setup_seconds` | Duration of the latest pair from the UE's millisecond log timestamps |
+| `corescope_pdu_setup_observed_seconds` | Guest time when that accept was classified |
+
+Only the disposable single-UE lab uses this pairing. A missing request,
+overlap, retransmission, rejection, day change, invalid clock or interval
+outside (0, 60] seconds prevents a new duration. The last measured
+duration ages out after five minutes. The process measurements come
+from native CPU, resident memory and descriptor metrics.
+
+For an existing lab, the guest reads the updated scripts at its next boot.
+Restarting only the disposable core interrupts the simulated UE session.
+Use normal mode outside any repair exercise, then verify the UE reconnects.
+
+```bash
+docker compose -f cloud-lab/compose.yaml restart core
+python3 -m core_agent.labcheck --timeout 180
+```
+
 ## What the measurements cover
 
 | Segment | Implementation | Evidence |

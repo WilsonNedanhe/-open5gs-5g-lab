@@ -35,6 +35,8 @@ class Targets(BaseHTTPRequestHandler):
             ),
             "/smf": (
                 'pfcp_peers_active 1\n'
+                f'process_cpu_seconds_total {time.monotonic():.3f}\n'
+                'process_resident_memory_bytes 123456\n'
                 'process_open_fds 35\n'
                 'process_max_fds 1024\n'
                 'pfcp_sessions_active 4\n'
@@ -55,6 +57,11 @@ class Targets(BaseHTTPRequestHandler):
             "/probe": (
                 f'corescope_n3_rx_packets_total {time.monotonic():.3f}\n'
                 f'corescope_n3_tx_packets_total {time.monotonic():.3f}\n'
+                'corescope_pfcp_heartbeat_timeouts_total 1\n'
+                'corescope_registration_failures_total 2\n'
+                'corescope_pdu_setups_total 3\n'
+                'corescope_pdu_setup_seconds 0.567\n'
+                f'corescope_pdu_setup_observed_seconds {self.server.measured}\n'
                 'corescope_ue_n6_success 1\n'
                 f'corescope_ue_n6_checked_seconds {self.server.measured}\n'
                 f'corescope_ue_n6_started_seconds {self.server.measured - 1}\n'
@@ -156,6 +163,13 @@ class PrometheusIntegration(unittest.TestCase):
                         break
                     self.assertLess(time.monotonic(), deadline, row)
                     time.sleep(0.25)
+                self.assertEqual(row["probe", "timeouts"], 1)
+                self.assertEqual(row["probe", "failures"], 2)
+                self.assertEqual(row["probe", "setups"], 3)
+                self.assertEqual(row["probe", "latency"], .567)
+                self.assertEqual(row["probe", "observed"], targets.measured)
+                self.assertEqual(row["smf", "rss"], 123456)
+                self.assertGreater(row["smf", "cpu"], 0)
                 self.assertEqual(row["smf", "open"], 35)
                 self.assertEqual(row["smf", "limit"], 1024)
                 self.assertEqual(row["probe", "drill"], 1)

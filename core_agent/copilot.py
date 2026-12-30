@@ -95,6 +95,9 @@ def route(question, focus, port):
         return "simulation", "core", "rules"
     if re.search(r"\b(autonomy|autonomous|automation|automated|automatic|preapproval|armed|(?:repair|remediation) policy|policy (?:status|active))\b", text):
         return "policy", "core", "rules"
+    if re.search(r"\b(multi[- ]?signal|fault risk|heartbeat timeouts?|registration failures?|"
+                 r"(?:pdu|session) (?:setup|establishment) (?:time|latency|delay)|process load)\b", text):
+        return "risk", "core", "rules"
     if re.search(r"\b(maintenance|capacity|descriptors?|headroom|return ratio|forecasts?|predictions?|predictive)\b", text):
         return "maintenance", _topic(text) or "core", "rules"
     if (re.search(r"\b(n6|echo|ping)\b", text) and re.search(r"\b(n[34]|pfcp|pdu|registered)\b", text)
@@ -254,6 +257,16 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
             fact(" + ".join(NAMES[k] for k in (group["lead"], *group["related"])), group["reason"])
         return reply("Concurrent faults", "Each fault requires its own recovery checks." if facts else
                      "No concurrent failures are grouped in this observation.")
+    if intent == "risk":
+        risk = (data.get("prevention") or {}).get("risk")
+        if not risk or stale or (live and not 0 <= now - risk["end"] <= 90):
+            return reply("Risk assessment unavailable", "A live reading needs current, clear telemetry. "
+                         "Use Fault risk under Forecasts to try a replay.")
+        for reading in risk["signals"]:
+            fact(reading["title"], f"{reading['value']} · {reading['detail']}", risk["end"])
+        checks = [s["action"] for s in risk["signals"] if s["alert"]]
+        return reply("Fault risk · " + risk["state"].title(), risk["message"], *checks,
+                     "This is advisory. Only monitored failures can open incidents.")
     if intent == "maintenance":
         plan = data.get("prevention")
         if not plan or stale or (live and not 0 <= now - plan["end"] <= 90):
@@ -312,6 +325,8 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
                          f"Unavailable · {unknown}." if unknown else "",
                          "Some measurements have aged out." if len(fresh) != len(values) else "",
                          "An N3 early warning is active." if data.get("forecast") else "",
+                         "Multiple risk signals need review." if
+                         ((data.get("prevention") or {}).get("risk") or {}).get("state") == "warning" else "",
                          "A maintenance signal needs review." if (data.get("prevention") or {}).get("attention") else "",
                          case=item if active else None,
                          prompts=["What caused it?", "What should I check next?"] if active else PROMPTS[1:])

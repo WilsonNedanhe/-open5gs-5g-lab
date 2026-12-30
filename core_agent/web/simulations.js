@@ -60,6 +60,8 @@ function caseView(report, c, reveal, icon) {
       <div>Threshold forecast<strong>${c.forecast ? "Within "+minutes(c.due) : "No warning"}</strong>${reveal ? (!c.complete?"Unscored":crossing) : ""}</div>
       <div>15-minute fault risk<strong>${riskLabel(c.risk)} · ${c.risk>=0.5?"Warning":"No warning"}</strong>${reveal ? outcome(c) : ""}</div>
     </div>
+    <p><b>Multi-signal check · </b>${c.support.warning ? "Warning" : "No warning"}${c.support.signals.length?
+      " · "+c.support.signals.map(key=>({pfcp:"PFCP",registration:"Registration",setup:"PDU setup",resources:"Process load"})[key]).join(", "):""}</p>
     <p>${reveal ? summary : "The model used 45 minutes of observations. Reveal the next 15 minutes and two recovery checks to compare."}</p>
     <button class="text-link" data-action="guide" data-id="${c.incident}">${icon("book",16)}${c.key.toUpperCase()} runbook ${icon("chevron",15)}</button>`
 }
@@ -93,11 +95,14 @@ function training(report, icon) {
 }
 
 function comparison(report, icon) {
-  return `<section class="panel trial-results"><div class="section-title"><h2>${icon("layers",20)}Held-out test results</h2></div>
-    <table><thead><tr><th>Measure</th><th>Threshold crossing</th><th>Monitored fault</th></tr></thead>
+  const extra=report.combined.tp-report.fault.tp, alarms=report.combined.fp-report.fault.fp
+  return `<section class="panel trial-results risk-compare"><div class="section-title"><h2>${icon("layers",20)}Held-out test results</h2></div>
+    <table><thead><tr><th>Measure</th><th>Threshold crossing</th><th>Fault model</th><th>Either warning</th></tr></thead>
     <tbody>${[["tp","Hits"],["fp","False alarms"],["fn","Misses"],["tn","Correct negatives"],["lead","Median lead on hits",minutes],
       ["precision","Precision",pct],["recall","Recall",pct]].map(([k,label,format=String])=>
-        `<tr><th scope="row">${label}</th><td>${format(report.threshold[k])}</td><td>${format(report.fault[k])}</td></tr>`).join("")}</tbody></table>
+        `<tr><th scope="row">${label}</th><td>${format(report.threshold[k])}</td><td>${format(report.fault[k])}</td><td>${format(report.combined[k])}</td></tr>`).join("")}</tbody></table>
+    <p><b>Adding the multi-signal warning caught ${extra} more faults and raised ${alarms} more false alarms.</b>
+    Both methods saw the same cases. Extra telemetry is simulated from prior drift, so this comparison cannot establish live accuracy.</p>
     <p>The forecast tracks descriptor usage or the N3 return ratio. The learner warns at 50% risk of a failed metrics scrape or stopped N3 egress.
     A failed scrape alone cannot confirm a service outage. Descriptor traces show simulated usage even during a scrape failure.</p></section>`
 }

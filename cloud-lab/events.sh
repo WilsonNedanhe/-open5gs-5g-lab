@@ -3,8 +3,75 @@
 # times cross the guest boundary via Prometheus. Never export log text.
 set -eu
 directory=$1
+quality=${2:-}
+heartbeats=0
+failures=0
+setups=0
+pending=
+elapsed=
+completed=
+
+# Only numeric aggregates leave the single-UE guest. A failed attempt
+# or overlapping/repeated request cannot produce an unambiguous duration.
+publish_quality() {
+    {
+        printf 'corescope_pfcp_heartbeat_timeouts_total %s\n' "$heartbeats"
+        printf 'corescope_registration_failures_total %s\n' "$failures"
+        printf 'corescope_pdu_setups_total %s\n' "$setups"
+        if [ -n "$elapsed" ]; then
+            printf 'corescope_pdu_setup_seconds %s\n' "$elapsed"
+            printf 'corescope_pdu_setup_observed_seconds %s\n' "$completed"
+        fi
+    } > "$quality.next"
+    mv "$quality.next" "$quality"
+}
+
+setup_time() {
+    # UERANSIM v3.2.7 timestamps have millisecond resolution. Discard
+    # clock jumps, day boundaries and intervals beyond one minute.
+    printf '%s\n%s\n' "$1" "$2" | awk '
+        function millis(t, a) {
+            split(t, a, /[:.]/)
+            return ((a[1]*60 + a[2])*60 + a[3])*1000 + a[4]
+        }
+        NF != 2 || $1 !~ /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ ||
+          $2 !~ /^[0-2][0-9]:[0-5][0-9]:[0-5][0-9][.][0-9][0-9][0-9]$/ || substr($2,1,2)+0 > 23 { exit }
+        NR == 1 { day=$1; start=millis($2) }
+        NR == 2 && day == $1 {
+            d=millis($2)-start
+            if (d > 0 && d <= 60000) printf "%.3f", d/1000
+        }'
+}
+
+observe_quality() {
+    case "$line" in
+        *'No Heartbeat from SMF'*'/upf/pfcp-sm.c:'*|*'No Heartbeat from UPF'*'/smf/pfcp-sm.c:'*)
+            heartbeats=$((heartbeats + 1)) ;;
+        *'[nas]'*'Initial Registration failed ['*)
+            failures=$((failures + 1))
+            pending= ;;
+        *'[nas]'*'Sending PDU Session Establishment Request'*)
+            if [ -n "$pending" ]; then pending=ambiguous; else pending=${line%%]*}; fi
+            return ;;
+        *'[nas]'*'Retransmitting PDU Session Establishment Request'*|*'[nas]'*'PDU Session Establishment Reject received'*)
+            pending=
+            return ;;
+        *'[nas]'*'PDU Session Establishment Accept received'*)
+            duration=$(setup_time "$pending" "${line%%]*}")
+            pending=
+            [ -n "$duration" ] || return 0
+            elapsed=$duration
+            completed=$(date +%s)
+            setups=$((setups + 1)) ;;
+        *) return ;;
+    esac
+    publish_quality
+}
+
+if [ -n "$quality" ]; then publish_quality; fi
 while IFS= read -r line; do
     printf '%s\n' "$line"
+    if [ -n "$quality" ]; then observe_quality; fi
     case "$line" in
         *'[ngap]'*'NG Setup procedure is successful'*) event=ng_setup ;;
         *'[ngap]'*'NG Setup procedure is failed'*) event=ng_failed ;;

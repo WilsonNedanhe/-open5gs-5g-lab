@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import drills, risk
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .history import History
@@ -27,6 +28,7 @@ ASSETS = {
     "/dashboard.css": ("dashboard.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/maintenance.js": ("maintenance.js", "text/javascript"),
+    "/risk.js": ("risk.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
     "/copilot.js": ("copilot.js", "text/javascript"),
     "/topology.js": ("topology.js", "text/javascript"),
@@ -45,6 +47,7 @@ FAULTS = {
 }
 
 PREVENTION = ("capacity", "return_path")
+RISK = ("risk_n4", "risk_access")
 
 MULTIPLE = {
     "access": "Authentication rejects and low registration",
@@ -67,6 +70,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    if fault in RISK:
+        return risk_replay(fault, now)
     if fault in PREVENTION:
         return maintenance_replay(fault, now)
     if fault == "investigate":
@@ -151,6 +156,39 @@ def decline_replay(now):
     return frames
 
 
+def risk_replay(scenario, now):
+    """Advance the same monitor from advisory to incident to independent recovery."""
+    history = History(Monitor(cloud_lab=True))
+    n4 = scenario == "risk_n4"
+    frames, rows = [], []
+    for minute in range(-12, 9):
+        stamp = now + minute * 60
+        row = drills.history_row("smf", minute, 12)
+        row["probe", "checked"] = stamp
+        raised = minute >= 0
+        drills.add_quality(row, stamp, timeouts=int(n4 and raised), failures=2 * int(not n4 and raised),
+                           latency=1.45 if n4 and raised else .32,
+                           observed=now + 60 * min(minute, 1) if raised else now - 720,
+                           busy="amf" if not n4 and -1 <= minute <= 1 else None)
+        row["probe", "setups"] = 1 + int(raised) + int(minute > 0)
+        values = drills.snapshot("smf", minute, 12, False).values
+        if minute == 6:
+            if n4:
+                values.update(smf_peers=0, upf_peers=0)
+                row["smf", "peers"] = row["upf", "peers"] = 0
+            else:
+                values.update(registered=0, sessions=0, n3_in_pps=0, n3_out_pps=0)
+                row["amf", "registered"] = row["smf", "sessions"] = 0
+        frame = history.observe(Snapshot(values, dict.fromkeys(values, stamp)), stamp)
+        rows.append(row)
+        if minute in (0, 1, 6, 7, 8):
+            frame["prevention"] = dict(state="paused", end=stamp)
+            if frame["status"] == "clear":
+                frame["prevention"] = dict(state="replay", end=stamp, risk=risk.assess(rows, stamp))
+            frames.append(frame)
+    return frames
+
+
 def maintenance_replay(scenario, now):
     """Independent synthetic minutes. The estimator sees only the current prefix."""
     history = History(Monitor(cloud_lab=True))
@@ -220,7 +258,7 @@ def question_frame(request, current, now):
         raise ValueError
     if source == "demo":
         scenario, step, start = (request.get(k) for k in ("scenario", "step", "start"))
-        if (scenario not in (*FAULTS, *MULTIPLE, *PREVENTION, "decline", "investigate")
+        if (scenario not in (*FAULTS, *MULTIPLE, *PREVENTION, *RISK, "decline", "investigate")
                 or type(step) is not int or type(start) is not int or not 0 < start <= now + 30):
             raise ValueError
         frames = replay(scenario, start)
@@ -281,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif target.path == "/api/demo":
             fault = parse_qs(target.query).get("fault", ["authentication"])[0]
-            if fault not in FAULTS and fault not in MULTIPLE and fault not in (*PREVENTION, "decline", "investigate"):
+            if fault not in FAULTS and fault not in MULTIPLE and fault not in (*PREVENTION, *RISK, "decline", "investigate"):
                 return self.respond(400, "text/plain", b"Unknown demo scenario")
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":
