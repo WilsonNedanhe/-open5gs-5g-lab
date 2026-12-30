@@ -4,7 +4,7 @@ import re
 
 from .model import classify
 from .policy_status import ACTIVE
-from .runbooks import FUNCTIONS, GUIDES, METRICS, QUICKSTART, TROUBLE
+from .runbooks import FUNCTIONS, GUIDANCE, GUIDES, METRICS, QUICKSTART, TROUBLE
 
 
 TOPICS = ("core", *GUIDES)
@@ -98,6 +98,11 @@ def route(question, focus, port):
         return "simulation", "core", "rules"
     if re.search(r"\b(autonomy|autonomous|automation|automated|automatic|preapproval|armed|(?:repair|remediation) policy|policy (?:status|active))\b", text):
         return "policy", "core", "rules"
+    named = set(re.findall(r"\b(amf|smf|upf|pcf)\b", text))
+    if ((named or re.search(r"\b(functions?|nfs?)\b", text))
+            and re.search(r"\b(risks?|forecasts?|predict\w*|confidence|likely to fail)\b", text)
+            and not re.search(r"\b(capacity|maintenance|descriptor\w*|headroom)\b", text)):
+        return "functions", next(iter(named)) if len(named) == 1 else "core", "rules"
     if re.search(r"\b(multi[- ]?signal|fault risk|heartbeat timeouts?|registration failures?|"
                  r"(?:pdu|session) (?:setup|establishment) (?:time|latency|delay)|process load)\b", text):
         return "risk", "core", "rules"
@@ -277,6 +282,32 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
             fact(" + ".join(NAMES[k] for k in (group["lead"], *group["related"])), group["reason"])
         return reply("Concurrent faults", "Each fault requires its own recovery checks." if facts else
                      "No concurrent failures are grouped in this observation.")
+    if intent == "functions":
+        plan = data.get("prevention") or {}
+        result = plan.get("functions")
+        if not result or stale or (live and not 0 <= now - result["end"] <= 90):
+            return reply("Function forecasts unavailable",
+                         "Wait for a fresh cloud lab reading or choose a function replay.", refs=())
+        rows = [r for r in result["items"] if topic in ("core", r["id"])]
+        for r in rows:
+            score = r["score"]
+            value = f"{score*100:.1f}/100 · {r['state']}" if score is not None else "Unavailable"
+            fact(r["id"].upper() + " · " + r["title"], value, result["end"])
+        if len(rows) == 1:
+            item = rows[0]
+            conf = item["confidence"]
+            agreement = (f"In the same simulated score band, {conf['correct']} of {conf['count']} "
+                         f"decisions matched the outcome ({conf['rate']:.1%})." if conf else "")
+            trace = plan.get("trace")
+            return reply(topic.upper() + " · 15-minute forecast", "Target event — " + item["target"],
+                         item["reason"], item["check"], item["alternative"], agreement,
+                         "Scores are trained on simulations. Live accuracy is unknown.",
+                         "The replay keeps the original prediction visible." if trace else "",
+                         refs=GUIDANCE[item["guide"]].sources)
+        return reply("15-minute function forecasts",
+                     "Each score reflects a different service event. The models are trained on simulations.",
+                     "Choose a function to review the supporting measurements and other possible causes.",
+                     prompts=[f"What is the {nf.upper()} risk?" for nf in FUNCTIONS])
     if intent == "risk":
         risk = (data.get("prevention") or {}).get("risk")
         if not risk or stale or (live and not 0 <= now - risk["end"] <= 90):

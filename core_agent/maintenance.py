@@ -3,7 +3,7 @@
 from math import ceil, isfinite
 from statistics import median
 
-from . import ranges, risk
+from . import function_models, ranges, risk
 from .labcheck import REQUIRED
 from .runbooks import FUNCTIONS
 from .telemetry import TelemetryError
@@ -155,7 +155,7 @@ def analyze(rows, end):
     ready = sum(i["state"] != "learning" for i in items)
     return dict(state="attention" if attention else "ready" if ready == len(items) else "partial",
                 end=end, horizon=HORIZON, required=LOOKBACK + 1, ready=ready, attention=attention, items=items,
-                risk=risk.assess(rows, end))
+                risk=risk.assess(rows, end), functions=function_models.assess(rows, end))
 
 
 class Maintenance:

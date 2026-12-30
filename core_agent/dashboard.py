@@ -8,16 +8,17 @@ import time
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from random import Random
 from urllib.parse import parse_qs, urlsplit
 
-from . import drills, risk, validation_demo
+from . import drills, function_models, function_study, risk, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .history import History
 from .maintenance import Maintenance, analyze
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
-from .runbooks import FUNCTIONS, GUIDES
+from .runbooks import FUNCTIONS, GUIDANCE
 from .simulation import Simulations
 from .validation import Validator
 from .telemetry import Snapshot, TelemetryError, poll
@@ -31,6 +32,7 @@ ASSETS = {
     "/maintenance.js": ("maintenance.js", "text/javascript"),
     "/validation.js": ("validation.js", "text/javascript"),
     "/risk.js": ("risk.js", "text/javascript"),
+    "/functions.js": ("functions.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
     "/copilot.js": ("copilot.js", "text/javascript"),
     "/topology.js": ("topology.js", "text/javascript"),
@@ -50,12 +52,15 @@ FAULTS = {
 
 PREVENTION = ("capacity", "return_path")
 RISK = ("risk_n4", "risk_access")
+FUNCTION_REPLAYS = {"predict_" + nf: nf for nf in FUNCTIONS}
 
 MULTIPLE = {
     "access": "Authentication rejects and low registration",
     "n4_session": "N4 loss followed by a session rejection",
     "n4_echo": "Separate N4 and N6 faults",
 }
+
+SCENARIOS = (*FAULTS, *MULTIPLE, *PREVENTION, *RISK, *FUNCTION_REPLAYS, "calibration", "decline", "investigate")
 
 # Event times relative to a simulated observation, independent of live logs.
 DEMO_LOGS = {
@@ -72,6 +77,8 @@ DEMO_LOGS = {
 
 def replay(fault, now):
     """Use real monitor transitions on synthetic data. Recovery advances virtual time."""
+    if fault in FUNCTION_REPLAYS:
+        return function_replay(FUNCTION_REPLAYS[fault], now)
     if fault == "calibration":
         return validation_demo.replay(now)
     if fault in RISK:
@@ -157,6 +164,27 @@ def decline_replay(now):
         result = history.observe(Snapshot(values, dict.fromkeys(values, stamp)), stamp)
         if i >= 11:
             frames.append(result)
+    return frames
+
+
+def function_replay(nf, now):
+    """Freeze the forecast before running the four-step simulated service trace."""
+    history = History(Monitor(cloud_lab=True))
+    rows = function_study.prefix(nf, now, "varying", Random(0), [.92, .94, .55, .95])
+    forecast = function_models.assess(rows, now)
+    frames = []
+    passes = 0
+    for minute in (0, 5, 6, 7):
+        stamp = now + minute * 60
+        values = function_study.observation(nf, minute == 5)
+        if not minute:
+            values["n3_out_pps"] = rows[-1]["probe", "tx"]
+        failed = function_study.occurred(nf, values)
+        passes = passes + 1 if minute and failed is False else 0
+        frame = history.observe(Snapshot(values, dict.fromkeys(values, stamp)), stamp)
+        frame["prevention"] = dict(state="replay", end=stamp, functions=forecast,
+                                   trace=dict(nf=nf, failed=failed, passes=passes, minute=minute))
+        frames.append(frame)
     return frames
 
 
@@ -267,7 +295,7 @@ def question_frame(request, current, now):
         raise ValueError
     if source == "demo":
         scenario, step, start = (request.get(k) for k in ("scenario", "step", "start"))
-        if (scenario not in (*FAULTS, *MULTIPLE, *PREVENTION, *RISK, "calibration", "decline", "investigate")
+        if (scenario not in SCENARIOS
                 or type(step) is not int or type(start) is not int or not 0 < start <= now + 30):
             raise ValueError
         frames = replay(scenario, start)
@@ -318,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
         live = self.server.live
         if target.path == "/api/config":
             data = {
-                "guides": {name: asdict(guide) for name, guide in GUIDES.items()},
+                "guides": {name: asdict(guide) for name, guide in GUIDANCE.items()},
                 "cloudLab": live.history.monitor.cloud_lab,
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),
@@ -328,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif target.path == "/api/demo":
             fault = parse_qs(target.query).get("fault", ["authentication"])[0]
-            if fault not in FAULTS and fault not in MULTIPLE and fault not in (*PREVENTION, *RISK, "calibration", "decline", "investigate"):
+            if fault not in SCENARIOS:
                 return self.respond(400, "text/plain", b"Unknown demo scenario")
             data = replay(fault, int(time.time()))
         elif target.path == "/api/live":

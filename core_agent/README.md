@@ -82,6 +82,8 @@ incident shown above the question field to ask about another event.
 | Can N4 be up while N6 fails? | Peer counts, session state, N3 traffic and private echo results |
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
 | What is the fault risk? | Current heartbeat timeout reports, failed registrations, session setup delay, process load and the next checks |
+| Which function is at risk? | Separate 15-minute AMF, SMF, UPF and PCF scores |
+| What is the UPF risk? | N3 forecast, possible causes, Open5GS checks and agreement on a separate simulation set |
 | How many false alarms? | Current and shadow warning scores, excluded observations and the current calibration decision |
 | How did the simulations perform? | The most recent synthetic round, missed faults, false alarms and verified recoveries |
 | Any maintenance forecasts? | The most recent hour of process limits and N3 return traffic, with a 15-minute projection horizon |
@@ -360,6 +362,101 @@ about the future outcome to the advisory. This stress test measures how
 the rule behaves when extra indicators accompany a trend. It cannot
 establish independent predictive value on a live network. Abrupt cases
 without a precursor remain difficult to predict.
+
+## Function forecasts
+
+Select **Forecasts → [Functions](http://127.0.0.1:3100/#functions)** or ask
+the copilot “What is the SMF risk?” Four independent logistic regression
+models estimate the risk of different events over the next 15 minutes.
+They use six completed minute readings from the existing cloud lab range
+request. The dashboard and CLI expose them in `prevention.functions`.
+Each runbook includes Open5GS documentation and checks for other causes.
+A contribution explains why an input raised a score. It cannot establish
+which component caused a service problem.
+
+| Function | Event being forecast | Service evidence |
+| --- | --- | --- |
+| AMF | Registered UE count reaches zero | Failed initial registration attempts in five minutes. Retries can come from one UE. |
+| SMF | PDU session count reaches zero while UEs remain registered | Latest valid UE request-to-accept duration and PFCP heartbeat timeout reports. Idle setup timing contributes no pressure. |
+| UPF | N3 egress stops with positive ingress and an active session | Fall in the N3 egress-to-ingress ratio and PFCP timeout reports. Ingress must stay within 20% of its median. |
+| PCF | Policy session count reaches zero while a PDU session remains active | Increase in SM policy association requests compared with successes. Only a positive difference contributes pressure. The counts cannot pair individual requests with responses. |
+
+All four use the selected process's CPU, open descriptor share and resident
+memory. The lower of the last two CPU and descriptor readings is scaled
+from 40% to 90%. Memory growth is the lower of the two latest values minus
+the first reading, divided by the larger of 16 MiB or 25% of that first
+reading. Values are clipped to the range from zero to one. The service
+inputs reach full scale at four registration failures, a two-second setup
+(starting at half a second), three PFCP reports, a 50% return ratio decline
+or a difference of four policy requests. The ratio compares the larger of
+the last two ratios with the median of the first three.
+
+The PCF query reads `fivegs_pcffunction_pa_sessionnbr`,
+`fivegs_pcffunction_pa_policysmassoreq` and
+`fivegs_pcffunction_pa_policysmassosucc`. It checks scrape coverage,
+freshness and counter resets before combining series per instance. The
+dashboard keeps the PCF policy runbook separate from a failed PCF scrape.
+A zero policy count needs investigation. It can result from normal releases
+and does not prove the PCF process failed.
+
+### Scores and confidence
+
+Scores are displayed on a 0–100 scale. Below 25 is low, 25 to under 50 is
+watch, and 50 or higher is elevated. Each score has its own target. They
+do not add up to 100. Models use fixed synthetic weights. The displayed
+score is a relative indicator with **unknown live accuracy**. Missing
+inputs, a process restart, invalid timing, a changed workload or a lost
+probe suppress affected forecasts. Current incidents and repair trials
+pause live assessment. The dashboard labels unavailable results and
+never treats missing evidence as zero risk.
+
+The confidence figure is the fraction of correct binary decisions among
+simulated calibration examples for the same function and 25-point score
+band. A score of 50 or higher predicts the event. For example, a high
+agreement rate in a low band counts correct predictions of no event.
+The UI shows the count and an approximate 95% Wilson interval when at
+least 30 examples are available. Paired scenarios and simulator assumptions
+limit interpretation. The interval cannot account for differences between
+simulation and live deployment.
+
+These scores have no role in incident detection, approvals, repair or
+recovery decisions. **Validation** continues to score the separate
+multi-signal warning. **Simulation lab** continues to train its own model.
+Neither process updates the four function models.
+
+### Replays and reproducibility
+
+Choose AMF, SMF, UPF or PCF under **Replay a prediction**. The original
+forecast stays fixed while the scenario advances five minutes to the
+event and then through two independent healthy readings. The first three
+replays exercise the same monitor used for live service incidents. The PCF
+replay checks only the simulated gauge with an active PDU session. Service
+health requires a separate policy transaction check. Select **Live
+Prometheus** to return to the lab.
+
+```bash
+python3 -m core_agent --once --cloud-lab --json
+python3 -m core_agent.function_study --models
+python3 -m core_agent.function_study
+python3 -m core_agent.function_study --audit
+```
+
+The last three commands run offline and print JSON. The first offline
+command reproduces `core_agent/function_weights.json` without modifying
+it. Each model fits 3,420 examples using 24 seeded passes with nonnegative
+feature weights. A separate 2,280 examples provide calibration counts.
+The test and audit use different seeds with 1,900 scored examples and
+100 interrupted examples excluded per function in each run.
+
+Each evaluation includes 700 challenging cases per function, including
+sudden faults, isolated spikes and paired histories with different future
+outcomes. The reported `challenge_subset` is included in the main total.
+The remaining 1,200 cases simulate varying service and process pressure.
+Future pressure follows a noisy drift and can cross a simulated limit.
+The templates, pressure coupling and event frequencies are engineering
+assumptions. No subscriber records or live incident outcomes are used
+for training. The test and audit sets measure behavior under those same
+assumptions. Results cannot establish production precision or recall.
 
 ## Prediction validation
 

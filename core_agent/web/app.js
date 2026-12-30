@@ -1,4 +1,5 @@
 import { renderValidation } from "./validation.js"
+import { renderFunctions } from "./functions.js"
 import { renderRisk } from "./risk.js"
 import { renderMaintenance } from "./maintenance.js"
 import { createSimulations } from "./simulations.js"
@@ -36,7 +37,7 @@ const icon = (name,size=18) => `<svg aria-hidden="true" width="${size}" height="
 const el = id => document.getElementById(id)
 document.querySelectorAll("[data-icon]").forEach(e => e.innerHTML=icon(e.dataset.icon,20))
 
-const functions={registration:"amf", authentication:"amf", session:"smf", traffic:"upf", reachability:"dn", association:"n4"}
+const functions={policy_session:"pcf",registration:"amf", authentication:"amf", session:"smf", traffic:"upf", reachability:"dn", association:"n4"}
 const nf = key => functions[key] || key
 const metricInfo = {
   registered:["Registered UEs","phone","purple","UEs registered at the AMF"],
@@ -61,7 +62,7 @@ const time = seconds=> new Date(seconds*1000).toLocaleTimeString("en-GB",{hour12
 const when = seconds=>new Date(seconds*1000).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"})
 const num = v => v==null ? "—" : v.toLocaleString("en-US",{maximumFractionDigits:2})
 const mobile = matchMedia("(max-width: 680px)")
-let signal=null
+let signal=null, selectedFunction=null
 let config, data, frames, step=0, scenario="authentication", source="demo", filter="all"
 let dialog=null, fetching=0, notified="", noticeTimer, offline=false
 const live=()=>source==="live"
@@ -510,7 +511,7 @@ function detail(type,id) {
     return [g.title,`<span class="tag">Open5GS · ${nf(id).toUpperCase()}</span>
       <p>${g.meaning}</p><h4>Diagnostic checks</h4>
       <ol>${g.checks.map(c=>`<li>${c}</li>`).join("")}</ol>
-      <h4>Lab recovery criteria</h4>${hint(g.recovery+" The monitor requires two fresh observations.")}
+      <h4>Lab recovery criteria</h4>${hint(g.recovery+(id==="policy_session"?"":" The monitor requires two fresh observations."))}
       ${sourceLinks(g)}`]
   }
   if(type==="expand") return ["Network topology",`<div class="canvas expanded">${topology(statuses(), mobile.matches)}</div>`]
@@ -612,14 +613,14 @@ function notify(message) {
 }
 const simulations=createSimulations(el("simulations"),get,icon)
 function navigate() {
-  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",validation:"Prediction validation",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
+  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",functions:"Function forecasts",validation:"Prediction validation",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
   document.title=pages[current]+" · CoreScope"
   for(const name of Object.keys(pages)) el(name).hidden=name!==current
   const synthetic=current==="simulations"
-  const forecasting=["simulations","forecasts","risk","validation"].includes(current)
+  const forecasting=["simulations","forecasts","risk","functions","validation"].includes(current)
   el("forecast-tabs").hidden=!forecasting
   el("monitor-actions").hidden=synthetic
   document.body.classList.toggle("synthetic",synthetic)
@@ -631,6 +632,7 @@ function navigate() {
   window.scrollTo(0,0)
 }
 function maintenance(){
+  renderFunctions({panel:el("functions"),data,selected:selectedFunction,step,live:live(),offline,icon})
   renderValidation({panel:el("validation"),data,scenario,step,live:live(),offline,icon})
   renderRisk({panel:el("risk"),notice:el("risk-notice"),data,scenario,step,live:live(),offline,icon})
   renderMaintenance({panel:el("forecasts"),notice:el("maintenance-notice"),data,selected:signal,step,live:live(),offline,icon})
@@ -706,7 +708,7 @@ async function load(mode,fault=scenario){
       setTimeout(()=>{if(ticket===fetching) load("live")},1200)
       return
     }
-    if(source!==mode || mode==="demo")signal=null
+    if(source!==mode || mode==="demo"){signal=null; selectedFunction=null}
     source=mode
     offline=false
     if(live()) data=next
@@ -746,10 +748,16 @@ document.addEventListener("click",async event=>{
     return
   }
   if(action==="signal"){signal=id;maintenance();return}
+  if(action==="choose-function"){
+    selectedFunction=id
+    maintenance()
+    if(target.tagName==="BUTTON")el("functions").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
+    return
+  }
   if(action==="practice"){
     closeDialog()
     await load("demo",id)
-    location.hash=id==="calibration"?"validation":id.startsWith("risk_")?"risk":"forecasts"
+    location.hash=id.startsWith("predict_")?"functions":id==="calibration"?"validation":id.startsWith("risk_")?"risk":"forecasts"
     window.scrollTo(0,0)
     return
   }

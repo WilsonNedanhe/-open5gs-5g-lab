@@ -96,6 +96,13 @@ heartbeat timeouts, failed registrations, PDU setup timing and process
 load. The N4 and registration replays demonstrate how a warning can
 precede a fault and how the agent verifies recovery.
 
+Open **Forecasts → [Functions](http://127.0.0.1:3100/#functions)** for
+[15-minute service forecasts](core_agent/README.md#function-forecasts)
+for the AMF, SMF, UPF and PCF. Select a function to inspect the evidence
+and Open5GS checks. Each model uses live telemetry and weights trained
+on simulated data. Use **Replay a prediction** to see the original score
+beside later observations. The forecasts are advisory.
+
 Open **Forecasts → [Validation](http://127.0.0.1:3100/#validation)** to
 see how many warnings preceded a monitored service fault within 15 minutes.
 CoreScope compares [stricter thresholds](core_agent/README.md#prediction-validation)

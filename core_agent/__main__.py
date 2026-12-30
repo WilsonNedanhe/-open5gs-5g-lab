@@ -62,6 +62,16 @@ def display(report, as_json):
               f"At the current slope the rate could reach zero in {warning['seconds']} s.")
     if plan := report.get("prevention"):
         print(f"  Preventive maintenance · {plan['state']} · {plan.get('ready', 0)}/5 checks assessed")
+        if functions := plan.get("functions"):
+            print(f"  Function forecasts · {functions['horizon']} min · scores trained on simulations")
+            for item in functions["items"]:
+                score, conf = item["score"], item["confidence"]
+                level = f"{score*100:.1f}/100" if score is not None else "Unavailable"
+                observed = f" · simulated agreement {conf['rate']:.0%} of {conf['count']}" if conf else ""
+                print(f"    {item['id'].upper()} · {item['title']} · {level}{observed}")
+                print("      " + item["reason"])
+                if item["state"] in ("watch", "elevated"):
+                    print("      " + item["check"])
         if risk := plan.get("risk"):
             print(f"  Multi-signal risk · {risk['state']} · {risk['message']}")
             for reading in risk["signals"]:

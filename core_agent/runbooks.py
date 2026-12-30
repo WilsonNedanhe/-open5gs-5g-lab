@@ -97,3 +97,16 @@ GUIDES = {
         (TROUBLE, QUICKSTART + "#UEInternet"),
     ),
 }
+
+
+# Keep the policy gauge advisory separate from the PCF scrape incident.
+GUIDANCE = dict(GUIDES, policy_session=Guide(
+    "Policy session count dropped to zero",
+    "A PDU session is active while the PCF reports no policy sessions. Check whether this is expected.",
+    ("Confirm that the PCF scrape is fresh and the SMF still reports active PDU sessions.",
+     "Compare SM policy association requests, responses and releases in pcf.log and smf.log.",
+     "Check service discovery and the configured SBI endpoints if requests time out."),
+    "Confirm two fresh positive policy counts with a PDU session still active. "
+    "Verify a new policy association separately before claiming full service recovery.",
+    (METRICS, TROUBLE),
+))

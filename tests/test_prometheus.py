@@ -53,7 +53,13 @@ class Targets(BaseHTTPRequestHandler):
                 f'fivegs_ep_n3_gtp_indatapktn3upf {time.monotonic():.3f}\n'
                 f'fivegs_ep_n3_gtp_outdatapktn3upf {time.monotonic():.3f}\n'
             ),
-            "/pcf": 'process_start_time_seconds 1\n',
+            "/pcf": (
+                'process_start_time_seconds 1\n'
+                'fivegs_pcffunction_pa_sessionnbr 4\n'
+                'fivegs_pcffunction_pa_policysmassoreq{slice="a"} 3\n'
+                'fivegs_pcffunction_pa_policysmassoreq{slice="b"} 2\n'
+                'fivegs_pcffunction_pa_policysmassosucc 4\n'
+            ),
             "/probe": (
                 f'corescope_n3_rx_packets_total {time.monotonic():.3f}\n'
                 f'corescope_n3_tx_packets_total {time.monotonic():.3f}\n'
@@ -171,6 +177,7 @@ class PrometheusIntegration(unittest.TestCase):
                 self.assertEqual(row["smf", "rss"], 123456)
                 self.assertGreater(row["smf", "cpu"], 0)
                 self.assertEqual(row["smf", "open"], 35)
+                self.assertEqual([row["pcf", k] for k in ranges.POLICY], [4, 5, 4])
                 self.assertEqual(row["smf", "limit"], 1024)
                 self.assertEqual(row["probe", "drill"], 1)
                 self.assertEqual(row["probe", "checked"], targets.measured)

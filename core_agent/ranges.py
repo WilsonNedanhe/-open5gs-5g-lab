@@ -17,6 +17,8 @@ FIELDS = {nf: {"ok", "cpu", "rss", *PROCESS} for nf in FUNCTIONS}
 FIELDS["amf"].add("registered")
 FIELDS["smf"].update(("sessions", "peers"))
 FIELDS["upf"].add("peers")
+POLICY = {"policies": "sessionnbr", "requests": "policysmassoreq", "successes": "policysmassosucc"}
+FIELDS["pcf"].update(POLICY)
 QUALITY = {"timeouts": "pfcp_heartbeat_timeouts_total", "failures": "registration_failures_total",
            "setups": "pdu_setups_total", "latency": "pdu_setup_seconds", "observed": "pdu_setup_observed_seconds"}
 FIELDS["probe"] = {"ok", "echo", "checked", "rx", "tx", "drill", *QUALITY}
@@ -60,6 +62,15 @@ def query():
         add(key, f"sum by (job,instance) ({selector})"
                  f" and (min by (job,instance) (timestamp({selector})) > time() - 15)"
                  f" and (max by (job,instance) (changes({selector}[1m])) == 0)")
+    # PCF counters can carry slice labels. Check resets and coverage per
+    # series before aggregating, retaining only the target identity.
+    for name, suffix in POLICY.items():
+        selector = "fivegs_pcffunction_pa_" + suffix + '{job="open5gs-pcf"}'
+        check = "changes" if name == "policies" else "resets"
+        add(name, f"sum by (job,instance) ({selector})"
+                  f" and (min by (job,instance) (count_over_time({selector}[1m])) >= 10)"
+                  f" and (min by (job,instance) (timestamp({selector})) > time() - 15)"
+                  f" and (max by (job,instance) ({check}({selector}[1m])) == 0)")
     peers = 'pfcp_peers_active{job=~"open5gs-(smf|upf)"}'
     add("peers", f"min_over_time({peers}[1m]) and (timestamp({peers}) > time() - 15)"
                  f" and (changes({peers}[1m]) == 0)")
