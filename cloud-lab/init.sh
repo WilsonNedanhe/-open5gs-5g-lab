@@ -92,6 +92,9 @@ publish() {
     if [ -f /run/challenge.prom ]; then
         cat /run/challenge.prom >> /probe/tmp
     fi
+    if [ -f /run/access.prom ]; then
+        cat /run/access.prom >> /probe/tmp
+    fi
     mv /probe/tmp /probe/metrics
 }
 
@@ -143,6 +146,7 @@ done
 # The only data destination is the isolated N6 peer. No UE default route exists.
 if [ "$CHALLENGE" != 0 ]; then
     sh /trial-probe.sh &
+    if [ "$ASSURE" = 1 ]; then sh /assurance.sh & fi
 fi
 previous=unknown
 passes=0

@@ -4,6 +4,9 @@ services:
     labels: &owner
       org.corescope.trial: ${LAB_TRIAL_OWNER:-manual}
     restart: "no"
+  seed:
+    environment:
+      LAB_ASSURANCE: ${LAB_ASSURANCE:-0}
   prometheus:
     labels: *owner
     restart: "no"
@@ -11,10 +14,12 @@ services:
     labels: *owner
     restart: "no"
     environment:
+      LAB_ASSURANCE: ${LAB_ASSURANCE:-0}
       LAB_CHALLENGE: ${LAB_CHALLENGE:?Choose n4 or n6}
       LAB_N4_DRILL: "0"
       LAB_N6_DRILL: "0"
     volumes:
+      - ./assurance.sh:/lab/assurance.sh:ro
       - ./trial-probe.sh:/lab/trial-probe.sh:ro
 volumes:
   subscribers:

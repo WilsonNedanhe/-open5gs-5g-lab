@@ -93,7 +93,7 @@ def route(question, focus, port):
         return "action", "core", "rules"
     reliability = re.search(r"\b(resilience|repeatability|trial (?:series|history|reliability)|"
                             r"recovery (?:series|reliability)|repair reliability|(?:n4|n6) reliability)\b", text)
-    if reliability or re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?)\b", text):
+    if reliability or re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?|fresh ue|service assurance)\b", text):
         if re.search(r"\b(inject|launch|trigger|cause)\b", text):
             return "action", "core", "rules"
         scopes = set(re.findall(r"\b(n4|n6)\b", text))
@@ -222,6 +222,8 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
                 fact(name + " excluded", f'{path["excluded"]} attempts without a confirmed injection')
             if path["verified"]:
                 fact(name + " verified times", f'Median {path["median_seconds"]:g} s · slowest {path["slowest_seconds"]} s')
+            if path.get("fresh_attempts"):
+                fact(name + " fresh UE", f'{path["fresh_verified"]} of {path["fresh_attempts"]} verified')
             lesson = path["lesson"]
             if lesson:
                 outcome = lesson["stage"].replace("_", " ")
@@ -251,7 +253,21 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
                 fact("Confirmed fault", f'{row["detected"]-row["injected"]} s after injection')
             if row["stage"] == "verified":
                 fact("After guest commit", "Two healthy observations and two new HTTP responses via the UE",
-                     row["updated"])
+                     row.get("access", {}).get("original", row["updated"]))
+            if "access" in row:
+                fresh = row["access"]
+                if row["stage"] == "verified":
+                    fact("Fresh UE", "Authentication challenge, security mode, registration and PDU setup confirmed",
+                         fresh["events"]["pdu"])
+                    fact("Application service", "Two new HTTP responses on the fresh tunnel with both UEs active",
+                         fresh["checks"][-1])
+                    fact("After release", "One UE and one session remain. Original HTTP and echo passed.",
+                         fresh["final"])
+                    fact("Full assurance", f'{row["updated"]-row["injected"]} s from fault injection')
+                else:
+                    fact("Fresh UE", f'Incomplete · {len(fresh["checks"])} of 2 dual-UE checks witnessed')
+            elif "fresh ue" in question.lower() or "assurance" in question.lower():
+                fact("Fresh UE", "No fresh UE evidence for this trial.")
         return reply("Isolated recovery trials",
                      "These tests use separate Open5GS guests. Forced faults are excluded from live learning."
                      if facts else "No recorded exercise for this scope.",

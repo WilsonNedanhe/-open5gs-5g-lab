@@ -175,3 +175,16 @@ def poll(base_url: str, *, cloud_lab: bool = False) -> Snapshot:
             return parse(json.loads(response.read(65536)), time.time())
     except (OSError, HTTPException, KeyError, IndexError, TypeError, ValueError, OverflowError) as exc:
         raise TelemetryError("Prometheus unavailable or invalid response") from exc
+
+
+def vector(url, expression):
+    """One bounded instant query for additional evidence in isolated trials."""
+    request = Request(url + "/api/v1/query", data=urlencode({"query": expression}).encode())
+    try:
+        with urlopen(request, timeout=4) as response:
+            body = json.loads(response.read(16384))
+        if body["status"] != "success" or body.get("warnings") or body["data"]["resultType"] != "vector":
+            raise ValueError
+        return body["data"]["result"]
+    except (HTTPException, OSError, KeyError, ValueError, TypeError, RecursionError) as exc:
+        raise TelemetryError("No valid trial evidence from Prometheus") from exc

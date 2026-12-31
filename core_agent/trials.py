@@ -3,11 +3,8 @@
 import argparse
 import json
 import time
-from http.client import HTTPException
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
-from . import autonomy, function_models, ranges, repair, risk, trial_history, trial_results
+from . import access, autonomy, function_models, ranges, repair, risk, trial_history, trial_results
 from .labcheck import REQUIRED
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
@@ -15,7 +12,7 @@ from .preflight import associated
 from .repair import Refused
 from .runbooks import FUNCTIONS
 from .service_watch import ReturnWatch, TOTALS
-from .telemetry import TelemetryError, poll
+from .telemetry import TelemetryError, poll, vector
 from .validation import save
 
 
@@ -50,23 +47,26 @@ def witness(scope):
     names = "corescope_challenge_(" + "|".join(FIELDS) + ")|corescope_events_published_seconds"
     query = ('{job="corescope-probe",__name__=~"' + names + '"}'
              ' and on(job,instance) (up{job="corescope-probe"} == 1)')
-    req = Request(URLS[scope]+"/api/v1/query", data=urlencode({"query": query}).encode())
     try:
-        with urlopen(req, timeout=4) as response:
-            body = json.loads(response.read(16384))
-        if body["status"] != "success" or body.get("warnings") or body["data"]["resultType"] != "vector":
-            raise ValueError
-        return parse_witness(body["data"]["result"], scope, time.time())
-    except (HTTPException, OSError, KeyError, IndexError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+        return parse_witness(vector(URLS[scope], query), scope, time.time())
+    except (KeyError, IndexError, ValueError, TypeError, OverflowError) as exc:
         raise TelemetryError("No fresh, unambiguous HTTP witness for this trial") from exc
 
 
-def healthy(sample, now):
+def core_counts(data):
+    return {k: data[k] for k in ("auth", "reject", "registrations", "created", "upf")}
+
+
+def service_up(sample, now):
     v = sample.values
     return (all(k in v and 0 <= now-sample.stamps.get(k, 0) <= 12 for k in MEASUREMENTS)
             and sample.stamps[TOTALS[0]] == sample.stamps[TOTALS[1]]
-            and v["registered"] == v["sessions"] == v["policies"] == 1 and associated(sample)
+            and associated(sample)
             and Monitor(cloud_lab=True).observe(sample)["status"] == "clear")
+
+
+def healthy(sample, now):
+    return service_up(sample, now) and all(sample.values[k] == 1 for k in ("registered", "sessions", "policies"))
 
 
 def baseline(scope, ticket=None):
@@ -95,12 +95,14 @@ def forecast(scope, baseline_time):
 class TrialApproval(autonomy.Approval):
     """Use the existing one-use controller with a fixed trial-only channel and journal."""
 
-    def __init__(self, scope, directory):
+    def __init__(self, scope, directory, *, assure=False):
         super().__init__(URLS[scope], scope, 150)
         self.directory = directory
         self.channel = self
         self.path = directory / f"{scope}.json"
         self.row = trial_results.empty(scope, self.issued)
+        if assure:
+            self.row["access"] = access.empty()
         self.ticket = None
         self.n3 = ReturnWatch()
         self.last_proof = None
@@ -120,6 +122,9 @@ class TrialApproval(autonomy.Approval):
     def send(self, ticket, action, scope):
         if ticket != self.ticket or scope != self.scope:
             raise Refused("Trial identity changed")
+        if action == "assure" and (self.stage != "confirming" or self.proofs != 2
+                                   or not self.row.get("access", {}).get("requested")):
+            raise Refused("The original tunnel must be verified before launching a fresh UE")
         repair.send(ticket, action, scope, challenge=True)
 
     def record(self, stage, sample=None):
@@ -180,6 +185,8 @@ class TrialApproval(autonomy.Approval):
         self.publish()
         first, previous = baseline(self.scope)
         self.ticket = first["id"]
+        if "access" in self.row:
+            access.baseline(self.url, self.scope, self.ticket)
         self.n3.update(previous, time.time())
         deadline = time.monotonic()+30
         while self.n3.latest["state"] != "flowing":
@@ -235,11 +242,78 @@ class TrialApproval(autonomy.Approval):
                 self.audit(self.ticket, "http_verified", first=first, second=second,
                            final_probe=current.trial.probe_started)
                 self.row["final_probe"] = current.trial.probe_started
+                if "access" in self.row:
+                    try:
+                        self.confirm_access(current)
+                    except Refused:
+                        if not self.reason:
+                            self.reason = "access"
+                        raise
                 self.reason = None
                 self.record("verified")
                 return
             time.sleep(1)
         raise Refused("Missing HTTP confirmations or fresh bidirectional packet evidence")
+
+    def confirm_access(self, original):
+        """Only launch the fresh UE after independently confirming the original tunnel."""
+        state = self.row["access"]
+        state["original"] = int(time.time())
+        self.reason = None
+        before = access.baseline(self.url, self.scope, self.ticket)
+        self.check()
+        state["requested"] = int(time.time())
+        self.publish()
+        self.audit(self.ticket, "access_requested", before=core_counts(before))
+        self.check()
+        self.send(self.ticket, "assure", self.scope)
+        deadline = time.monotonic()+120
+        last = original
+        while time.monotonic() < deadline:
+            data, events, failed = access.read(self.url, self.scope, self.ticket)
+            if (not access.sequence(events, state["requested"], data["published"])
+                    or any(events.get(k) != t for k, t in state["events"].items())):
+                raise Refused("Fresh UE evidence changed or predates authorization")
+            if state["checks"] and "release" in events and events["release"] <= state["checks"][-1]:
+                raise Refused("Fresh UE release overlaps the two-UE evidence")
+            state["events"] = events
+            self.publish()
+            if failed:
+                raise Refused("The guest could not complete the fresh UE check")
+            accepted = access.changed(before, data)
+            current = repair.current(self.url, self.ticket, self.scope)
+            t = current.trial
+            if (t.stage != "committed" or t.changed != self.row["committed"] or t.validate
+                    or not service_up(current, time.time())):
+                raise Refused("The original service or guest changed during assurance")
+            if time.time()-self.updated >= 8:
+                self.record("confirming")
+            checks = state["checks"]
+            if "release" in events and len(checks) != 2:
+                raise Refused("No two independent observations of both UEs before release")
+            if len(checks) < 2:
+                after = events.get(("first", "second")[len(checks)])
+                count = 2
+            else:
+                after = events.get("restored")
+                count = 1
+            if (after and accepted and data["upf"] == count
+                    and t.probe_started > max(after, last.trial.probe_started)
+                    and all(current.values[k] == count for k in ("registered", "sessions", "policies"))
+                    and all(current.stamps[k] > max(after, last.stamps[k]) for k in MEASUREMENTS)
+                    and all(current.values[k] > last.values[k] for k in TOTALS)):
+                self.audit(self.ticket, "access_dual" if count == 2 else "access_restored",
+                           core=core_counts(data), probe=t.probe_started, stamps=current.stamps,
+                           values={k: current.values[k] for k in MEASUREMENTS})
+                if count == 1:
+                    state["final"] = t.probe_started
+                    self.publish()
+                    return
+                checks.append(t.probe_started)
+                last = current
+                self.publish()
+            time.sleep(1)
+        raise Refused("Fresh UE registration, service or release could not be verified")
 
 
 def preflight(scope, wait, *, progress=None):
@@ -259,13 +333,16 @@ def preflight(scope, wait, *, progress=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--check", choices=URLS, help="Read-only preflight")
     actions.add_argument("--run", choices=URLS, help="Authorize one isolated exercise and its bounded repair")
     actions.add_argument("--cancel", action="store_true", help="Withdraw the current trial approval before commit")
     parser.add_argument("--wait", type=int, metavar="SECONDS", help="Wait up to 900 seconds with --check")
+    parser.add_argument("--assure", action="store_true", help="Also verify a fresh UE after recovery")
     args = parser.parse_args()
+    if args.assure and not args.run:
+        parser.error("--assure requires --run on a prepared assurance guest")
     if args.wait is not None and (not args.check or not 1 <= args.wait <= 900):
         parser.error("--wait requires --check and a value from 1 to 900")
     try:
@@ -274,7 +351,7 @@ def main():
         elif args.run:
             with repair.controller_lock():
                 DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
-                TrialApproval(args.run, DIRECTORY).run()
+                TrialApproval(args.run, DIRECTORY, assure=args.assure).run()
         elif args.cancel:
             autonomy.cancel(DIRECTORY)
         else:

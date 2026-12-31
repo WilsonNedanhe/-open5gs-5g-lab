@@ -5,8 +5,8 @@ key: '@K@'
 op: '@OPC@'
 opType: 'OPC'
 amf: '8000'
-imei: '356938035643803'
-imeiSv: '4370816125816151'
+imei: '@IMEI@'
+imeiSv: '@IMEISV@'
 gnbSearchList:
   - 198.18.0.1
 uacAic:

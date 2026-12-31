@@ -12,6 +12,7 @@ CLOSED = (*FINISHED, "interrupted")
 RUNNING = {"provisioning": 200, "baseline": 45, "testing": 245, "cleanup": 110}
 ADVICE = {
     "unconfirmed": "Compare the guest acknowledgements with the controller journal. Check serial delivery before retrying.",
+    "access": "Check the new UE authentication, session and HTTP evidence, then verify release and original service.",
     "unverified": "Check both HTTP replies through the UE, then the later echo and the N3 packet counters.",
     "rolled_back": "Review the tentative service readings and guest rollback before another repair.",
     "interrupted": "Inspect the guest state and the last journal entry before starting a fresh guest.",
@@ -75,26 +76,36 @@ def records(directory, scope, now, current):
 def describe(rows):
     injected = [r for r in rows if r["injected"]]
     good = [r for r in injected if r["stage"] == "verified"]
-    durations = [r["updated"]-r["injected"] for r in good]
+    # Keep legacy repair timings comparable when a second UE is also required.
+    def duration(row):
+        return (row["access"]["original"] if "access" in row else row["updated"]) - row["injected"]
+
+    durations = [duration(r) for r in good]
+    fresh = [r for r in injected if r.get("access", {}).get("requested")]
     counts = Counter(r["stage"] for r in injected)
     failures = [r for r in rows if r["stage"] != "verified"]
     last = failures[-1] if failures else None
     lesson = None
     if last:
         key = last["stage"] if last["stage"] in ADVICE else last["reason"]
+        if last["reason"] == "access":
+            key = "access"
         lesson = dict(stage=last["stage"], reason=last["reason"], updated=last["updated"],
                       occurrences=sum(r["stage"] == last["stage"] and r["reason"] == last["reason"]
                                       for r in failures),
                       advice=ADVICE.get(key, "Review the preflight, fault evidence and approval window."))
     return dict(attempts=len(rows), injected=len(injected), verified=len(good),
                 excluded=len(rows)-len(injected), counts=dict(counts),
+                fresh_attempts=len(fresh), fresh_verified=sum(r["stage"] == "verified" for r in fresh),
                 median_seconds=median(durations) if durations else None,
                 slowest_seconds=max(durations, default=None),
                 streak=sum(1 for r in good if not last or r["issued"] > last["updated"]),
                 hold=bool(rows and rows[-1]["stage"] != "verified"), lesson=lesson,
                 timeline=[dict(stage=r["stage"], reason=r["reason"], at=r["updated"],
                                injected=bool(r["injected"]),
-                               seconds=r["updated"]-r["injected"] if r["stage"] == "verified" else None)
+                               seconds=duration(r) if r["stage"] == "verified" else None,
+                               assurance_seconds=r["updated"]-r["injected"]
+                               if "access" in r and r["stage"] == "verified" else None)
                           for r in reversed(rows)])
 
 

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from core_agent import autonomy, copilot, dashboard, repair, trial_results as results, trials
+from core_agent import access, autonomy, trial_history, copilot, dashboard, repair, trial_results as results, trials
 from core_agent.monitor import Monitor
 from core_agent.telemetry import Snapshot, TelemetryError, Trial
 
@@ -194,17 +194,93 @@ class TrialLifecycle(unittest.TestCase):
             return self.proof
         return http()
 
-    def exercise(self, scope="n6", *, proof=None, fault=None, final=None):
+    def exercise(self, scope="n6", *, proof=None, fault=None, final=None, assure=False, extra=()):
         self.scope = scope
         self.proof = proof or http(first_seconds=T+53, second_seconds=T+61)
-        self.controller = trials.TrialApproval(scope, self.folder)
+        self.controller = trials.TrialApproval(scope, self.folder, assure=assure)
         first = sample(25, "pending", scope)
         self.samples = iter([sample(0), sample(5), sample(10), sample(13),
                              first, fault or sample(30, "pending", scope), sample(31, "pending", scope),
                              sample(40, "verifying", scope), sample(45, "verifying", scope),
                              sample(52, "committed", scope), sample(58, "committed", scope),
-                             sample(64, "committed", scope), final or sample(70, "committed", scope)])
+                             sample(64, "committed", scope), final or sample(70, "committed", scope), *extra])
         self.controller.run()
+
+    def assurance(self, scope="n6", *, event_changes=None, counters=None, dual=None, final=None, fail=False):
+        baseline = dict(id=62, auth=1, reject=0, registrations=1, created=1, upf=1,
+                        **dict.fromkeys(access.BOOTS, 100))
+        events = dict(zip(access.STEPS, (T+i for i in (71, 72, 73, 74, 75, 76, 77, 79, 85, 100, 103))))
+        events.update(event_changes or {})
+        ticks = iter([83, 91, 108])
+        def read(url, path, ticket):
+            self.assertEqual((url, path, ticket), (trials.URLS[scope], scope, 62))
+            now = next(ticks)
+            self.clock.time.return_value = T+now
+            data = dict(baseline, auth=2, registrations=2, created=2, upf=2 if now < 100 else 1, published=T+now)
+            data.update(counters or {})
+            if now == 108:
+                self.clock.monotonic.return_value = 125
+            return data, {k: v for k, v in events.items() if v <= T+now}, T+now if fail else 0
+        kwargs = dict(registered=2, sessions=2, policies=2)
+        kwargs.update(dual or {})
+        extra = [sample(i, "committed", scope, **kwargs) for i in (83, 91)]
+        extra.append(sample(108, "committed", scope, **(final or {})))
+        with patch.object(access, "baseline", return_value=baseline), patch.object(access, "read", read):
+            self.exercise(scope, assure=True, extra=extra)
+
+    def test_new_subscriber_checks_follow_original_service_verification(self):
+        for scope in ("n4", "n6"):
+            with self.subTest(scope=scope), tempfile.TemporaryDirectory() as work:
+                self.folder = Path(work)
+                self.clock.time.return_value = T
+                self.clock.monotonic.return_value = 0
+                self.dispatch.reset_mock()
+                self.assurance(scope)
+                self.assertEqual([c.args[1] for c in self.dispatch.call_args_list], ["begin", "apply", "commit", "assure"])
+                row = results.read(self.folder, T+110)[scope]
+                self.assertEqual(row["stage"], "verified")
+                proof = row["access"]
+                self.assertEqual((proof["original"], proof["checks"], proof["final"]), (T+70, [T+82, T+90], T+107))
+                audit = [json.loads(line)["event"] for line in (self.folder/"repairs.jsonl").read_text().splitlines()]
+                self.assertEqual(audit[-5:], ["http_verified", "access_requested", "access_dual",
+                                              "access_dual", "access_restored"])
+                report = trial_history.report(self.folder, T+110)["paths"][scope]
+                self.assertEqual((report["fresh_verified"], report["fresh_attempts"]), (1, 1))
+                self.assertEqual(report["median_seconds"], 55)
+                self.assertEqual(report["timeline"][0]["assurance_seconds"], 93)
+                frame = dashboard.replay("abrupt", T)[0]
+                frame.update(time=T+110, trials={scope:row})
+                answer = copilot.answer(frame, "Review "+scope+" fresh UE", source="live", now=T+110)
+                self.assertIn("Authentication challenge", json.dumps(answer["facts"]))
+                self.assertNotIn("access_requested", json.dumps(answer))
+
+    def test_never_dispatch_without_guest_capability(self):
+        with patch.object(access, "baseline", side_effect=TelemetryError("not prepared")), self.assertRaises(TelemetryError):
+            self.exercise(assure=True)
+        self.dispatch.assert_not_called()
+
+    def test_no_fresh_ue_on_original_http_failure(self):
+        with patch.object(access, "baseline", return_value={}), self.assertRaises(repair.Refused):
+            self.exercise(assure=True, proof=http(failed=1))
+        self.assertEqual([c.args[1] for c in self.dispatch.call_args_list], ["begin", "apply", "commit"])
+
+    def test_no_credit_for_incomplete_fresh_ue_or_failed_release(self):
+        for case in (dict(fail=True), dict(event_changes={"started":T+50}),
+                     dict(counters={"auth":1}), dict(counters={"reject":1}), dict(counters={"open5gs-smf":101}),
+                     dict(dual={"registered":1}), dict(dual={"sessions":1}), dict(dual={"policies":1}),
+                     dict(final={"registered":2}), dict(final={"n6_success":0}), dict(final={"n3_tx_total":191})):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as work:
+                self.folder = Path(work)
+                self.clock.time.return_value = T
+                self.clock.monotonic.return_value = 0
+                self.dispatch.reset_mock()
+                with self.assertRaises((repair.Refused, TelemetryError)):
+                    self.assurance(**case)
+                row = results.read(self.folder, T+112)["n6"]
+                self.assertEqual(row["stage"], "unverified")
+                self.assertEqual(self.dispatch.call_args.args[1], "assure")
+                self.assertTrue(trial_history.report(self.folder, T+112)["paths"]["n6"]["hold"])
+
 
     def test_full_cycle_is_written_separately_and_forecasts_stay_fixed(self):
         for scope in ("n4", "n6"):

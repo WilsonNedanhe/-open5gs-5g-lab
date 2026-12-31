@@ -154,6 +154,18 @@ while true; do
                 record rolled_back
             elif [ "$command" = "commit $trial" ] && [ "$passes" -ge 2 ] && can_commit; then
                 record committed
+                # A separate, optional command can only start a new UE after commit.
+                # This wait never touches the tentative lease or a pending fault.
+                if [ "${ASSURE:-0}" = 1 ] && [ -n "${serial_reader:-}" ]; then
+                    for i in $(seq 1 75); do
+                        if [ -f "/run/decision.$decision" ]; then
+                            IFS= read -r next < "/run/decision.$decision"
+                            if [ "$next" = "assure $trial" ]; then touch /run/access.start; fi
+                            break
+                        fi
+                        sleep 1
+                    done
+                fi
                 if [ "$scope" = n4 ] && [ "$VALIDATE_PDU" = 1 ]; then
                     sh /session-check.sh || echo "LAB: new PDU check failed"
                 fi

@@ -171,7 +171,7 @@ class SeriesTests(Local):
 
     def guest(self, scope):
         guest = Mock()
-        guest.prepare.side_effect = lambda: self.log.append(("prepare", scope))
+        guest.prepare.side_effect = lambda *, assure: self.log.append(("prepare", scope))
         guest.cleanup.side_effect = lambda: self.log.append(("cleanup", scope))
         self.guests.append(guest)
         return guest

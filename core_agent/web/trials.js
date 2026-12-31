@@ -7,6 +7,7 @@ const stages={
   unconfirmed:"Unconfirmed",unverified:"Service unverified",unavailable:"Unreadable",interrupted:"Interrupted"
 }
 const reasons={
+  access:"Fresh UE assurance was incomplete. Check authentication, the new session and release.",
   baseline:"The guest lacked a clean baseline or a complete forecast.",
   evidence:"The evidence did not establish a single eligible fault.",
   telemetry:"Trial telemetry was unavailable.",service:"Service checks after commit were incomplete.",
@@ -18,6 +19,37 @@ const reasons={
 const stamp=t=>new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})
 const date=t=>new Date(t*1000).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})
 const elapsed=(row,key)=>row.injected && row[key]?String(row[key]-row.injected)+" s":"—"
+
+const accessEvents={
+  started:"Fresh UE launched",request:"Initial registration request",challenge:"Authentication challenge",
+  security:"Security mode command",registered:"Registration successful",pdu:"New PDU session",
+  tunnel:"Fresh tunnel ready",first:"First fresh HTTP response",second:"Second fresh HTTP response",
+  release:"Deregistration requested",restored:"Original HTTP after release"
+}
+
+function assurance(r,icon){
+  const a=r.access,e=a.events,ok=r.stage==="verified"
+  const running=["armed","baseline","observing","applying","verifying","committing","confirming"].includes(r.stage)
+  const steps=[
+    ["Authentication",e.security && a.checks.length,e.security?"Challenge and security mode observed":"Awaiting challenge and security mode"],
+    ["Registration",e.registered && a.checks.length,e.registered?"New UE accepted by the AMF":"Awaiting registration acceptance"],
+    ["PDU & HTTP",a.checks.length===2,`${Number(!!e.first)+Number(!!e.second)} of 2 HTTP replies on the new tunnel`],
+    ["Release",ok,ok?"Original UE passed HTTP and echo":"Awaiting one UE and one session"]
+  ]
+  const title=r.scope.toUpperCase()+" · Fresh UE assurance"
+  const detail=ok?`Original tunnel verified in ${a.original-r.injected} s · Full assurance in ${r.updated-r.injected} s`:
+    a.requested?"The second UE uses a separate subscription and radio link.":"The second UE requires verified service on the original tunnel."
+  return `<section class="panel ue-assurance">
+    <div class="section-title"><h2>${icon("network",18)}${title}</h2>
+      <span class="tag ${ok?"trial-good":""}">${ok?"Verified":running?"In progress":"Incomplete"}</span></div>
+    <p>${detail}</p>
+    <ol>${steps.map(([label,done,note],index)=>`<li class="${done?"pass":""}">
+      <span>${done?icon("done",15):index+1}</span><div><strong>${label}</strong><small>${note}</small></div></li>`).join("")}</ol>
+    <p>${a.checks.length} of 2 independent observations confirmed two registered UEs, two sessions and two policies.
+      ${ok?"The test UE was released.":running?"":"Review the last event in the trial timeline."}</p>
+  </section>`
+}
+
 
 function card(scope,r,icon,opened){
   const n4=scope==="n4",ok=r?.stage==="verified"
@@ -31,12 +63,17 @@ function card(scope,r,icon,opened){
     "The private host stopped answering ICMP. The UE echo failed while both PFCP peers stayed associated."
   const checks=[["Fault evidence",r.checks],["Tentative repair",r.temporary],["After commit",r.proofs],["HTTP via UE",Number(!!r.http_first)+Number(!!r.http_second)]]
   const timeline=[["Forecast frozen",r.frozen],["Fault injected",r.injected],["N3 stall observed",r.stall],["Fault confirmed",r.detected],["Repair authorized",r.applied],["Guest committed",r.committed],["First HTTP request",r.http_first],["Second HTTP request",r.http_second],["Final UE echo",r.final_probe],["Service verified",ok?r.updated:0]]
+  if(r.access){
+    timeline.push(["Original service verified",r.access.original],["Fresh UE authorized",r.access.requested],
+      ...Object.entries(r.access.events).map(([k,t])=>[accessEvents[k],t]),
+      ...r.access.checks.map((t,i)=>["Both UEs active · "+(i+1),t]),["Original UE rechecked",r.access.final])
+  }
   const view=r.risk==="warning"?"Combined warning":"No combined warning"
   return `<section class="panel trial-card">${head}
     <p class="trial-date">${date(r.updated)} · ${stamp(r.updated)}</p>
     <div class="trial-times"><div><small>Fault confirmed</small><strong>${elapsed(r,"detected")}</strong></div>
       <div><small>Guest commit</small><strong>${elapsed(r,"committed")}</strong></div>
-      <div><small>Service verified</small><strong>${ok?elapsed(r,"updated"):"—"}</strong></div></div>
+      <div><small>${r.access?"Full assurance":"Service verified"}</small><strong>${ok?elapsed(r,"updated"):"—"}</strong></div></div>
     <p>${r.detected?diagnosis:"Waiting for confirmation from the affected service and guest logs."}</p>
     ${r.reason||r.stage==="interrupted"?`<p class="trial-warning">${reasons[r.reason]||"Controller updates stopped. Check the guest before another trial."}</p>`:""}
     <h3>Verification checks</h3>
@@ -113,6 +150,7 @@ function reliability(path,scope,open){
     <ol aria-label="${scope.toUpperCase()} history, newest first">${path.timeline.map(row=>`
       <li><time>${date(row.at)} · ${stamp(row.at)}</time><span class="${row.stage==="verified"?"passed":"issue"}">${stages[row.stage]}</span>
       <b>${row.injected?seconds(row.seconds):"Excluded"}</b>
+      ${row.assurance_seconds?`<p>Full fresh UE assurance · ${seconds(row.assurance_seconds)}</p>`:""}
       ${row.reason?`<p>${reasons[row.reason]}</p>`:""}</li>`).join("")}
     </ol>
   </details>${pending?`<p class="recovery-hold">${scope.toUpperCase()} series on hold. ${pending}</p>`:""}`
@@ -122,7 +160,7 @@ function historyPanel(history,opened){
   if(!history)return ""
   return `<section class="panel recovery-panel">
     <h2>Recovery reliability</h2>
-    <p>Up to ${history.limit} completed attempts per path. Counts use confirmed injections. Times cover verified recoveries from injection to the final check.</p>
+    <p>Up to ${history.limit} completed attempts per path. Counts use confirmed injections. Times measure recovery of the original tunnel. History lists fresh UE checks separately.</p>
     ${["n4","n6"].map(scope=>reliability(history.paths[scope],scope,opened.includes("history-"+scope))).join("")}
   </section>`
 }
@@ -141,7 +179,8 @@ export function renderTrials(panel,data,live,offline,icon){
   }
   const opened=[...panel.querySelectorAll("details[open]")].map(e=>e.dataset.scope)
   const focus=panel.contains(document.activeElement)?document.activeElement:null
-  panel.innerHTML=seriesHeader(history?.series,icon)+historyPanel(history,opened)+`
+  const checks=Object.values(trials).filter(r=>r.access).sort((a,b)=>b.updated-a.updated)
+  panel.innerHTML=checks.map(r=>assurance(r,icon)).join("")+seriesHeader(history?.series,icon)+historyPanel(history,opened)+`
     <h2 class="trial-latest">Latest attempt by path</h2>
     <div class="trial-grid">${["n4","n6"].map(s=>card(s,trials[s],icon,opened.includes(s))).join("")}</div>
     <p class="trial-note">Each guest uses a simulated UE and a private data host. Verification requires two fresh HTTP responses through the existing tunnel, plus a later passing echo and packet movement in both directions. These exercises stay outside live learning. A forced fault does not establish live prediction accuracy.</p>`

@@ -985,3 +985,23 @@ main:has(#outcomes:not([hidden])) #service-notice,.synthetic #service-notice{dis
   .recovery-panel>p{font-size:12px}
   .recovery-history .recovery-path strong{font-size:13px}
 }
+
+/* Evidence from a fresh post-repair subscriber */
+.ue-assurance{padding:20px 24px;margin-bottom:var(--space)}
+.ue-assurance .section-title{padding:0;flex-wrap:wrap;margin-bottom:5px}
+.ue-assurance .trial-good{background:#e4f8f1;color:#146a52}
+.ue-assurance p{font-size:13px}
+.ue-assurance ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;margin:15px 0 12px;gap:10px}
+.ue-assurance li{display:flex;gap:10px;margin:0;padding:14px 12px;background:#f6f7fb;border-radius:10px;line-height:1.4}
+.ue-assurance li>span{display:grid;place-items:center;flex:none;width:24px;height:24px;font-size:12px;font-weight:620;border-radius:50%;background:#e5e8f5}
+.ue-assurance .pass>span{background:#d5f4e9;color:#126a52}
+.ue-assurance strong{display:block;color:var(--ink);font-size:14px;font-weight:600;margin:2px 0 4px}
+.ue-assurance small{font-size:12px}
+@media(max-width:980px){.ue-assurance ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){
+  .ue-assurance{padding:16px}
+  .ue-assurance ol{grid-template-columns:1fr;gap:6px}
+  .ue-assurance li{padding:10px 12px}
+  .ue-assurance strong{margin:0}
+  .ue-assurance p{font-size:12px}
+}

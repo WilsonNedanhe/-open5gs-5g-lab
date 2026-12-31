@@ -130,6 +130,11 @@ on fresh guests. Review verified recoveries, uncertain outcomes, rollbacks
 and timing by path with `python3 -m core_agent.resilience` or ask the
 copilot “Review N4 recovery reliability”.
 
+[Fresh UE assurance](cloud-lab/TRIALS.md#verify-service-for-a-fresh-ue)
+also checks whether a second simulated device can authenticate, register,
+establish a new PDU session and retrieve two HTTP responses after repair.
+It then releases that device and rechecks the original UE.
+
 Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
 to examine synthetic faults, compare predictions with monitor events and
 review recovery evidence. Run `python3 -m core_agent.simulation --rounds 6`

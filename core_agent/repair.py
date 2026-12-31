@@ -52,7 +52,7 @@ def audit(ticket, event, *, path=None, **details):
 
 def send(ticket, action, scope, *, challenge=False):
     """Fixed local Docker socket, service, unprivileged user and FIFO only."""
-    actions = (*ACTIONS, "begin") if challenge else ACTIONS
+    actions = (*ACTIONS, "begin", "assure") if challenge else ACTIONS
     if type(ticket) is not int or not 0 < ticket < 2**48 or action not in actions or scope not in CHANNELS:
         raise Refused("Invalid exercise command")
     cmd = ["docker", "--host=unix:///var/run/docker.sock", "compose"]

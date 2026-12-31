@@ -46,8 +46,9 @@ class Guest:
             if labels.splitlines() != [self.owner]*len(suffixes):
                 raise Refused("Trial resource ownership changed. Check the local project")
 
-    def prepare(self):
-        self.command(["./cloud-lab/prepare-trial.sh", self.scope], 160)
+    def prepare(self, *, assure=False):
+        flags = ["--assure"] if assure else []
+        self.command(["./cloud-lab/prepare-trial.sh", self.scope, *flags], 160)
         self.owned()
 
     def cleanup(self):
@@ -58,7 +59,7 @@ class Guest:
 
 class SeriesApproval(trials.TrialApproval):
     def __init__(self, scope, series):
-        super().__init__(scope, series.directory)
+        super().__init__(scope, series.directory, assure=series.assure)
         self.series = series
 
     def check(self):
@@ -73,10 +74,11 @@ class SeriesApproval(trials.TrialApproval):
 class Series:
     """The plan exists only in this foreground process. Saved progress grants nothing."""
 
-    def __init__(self, plan, directory):
+    def __init__(self, plan, directory, *, assure=False):
         if not 2 <= len(plan) <= 4 or any(s not in trials.URLS for s in plan):
             raise Refused("Specify two to four N4 or N6 trials")
         self.directory = directory
+        self.assure = assure
         self.plan = list(plan)
         self.started = int(time.time())
         budget = SECONDS_PER_GUEST * len(plan)
@@ -126,7 +128,7 @@ class Series:
                 print(f"Trial {self.step}/{len(self.plan)} · {scope.upper()} · preparing fresh guest", flush=True)
                 self.publish("provisioning")
                 guest = Guest(scope)
-                guest.prepare()
+                guest.prepare(assure=self.assure)
                 trials.preflight(scope, 900, progress=self.baseline)
                 self.check()
                 guest.owned()
@@ -167,13 +169,16 @@ def main():
     action.add_argument("--run", choices=trials.URLS, nargs="+",
                         help="Authorize 2–4 sequential trials and cleanup of verified guests")
     action.add_argument("--cancel", action="store_true", help="Withdraw the current series")
+    parser.add_argument("--assure", action="store_true", help="Require a fresh UE after each recovery")
     args = parser.parse_args()
+    if args.assure and not args.run:
+        parser.error("--assure requires --run")
     if args.run and not 2 <= len(args.run) <= 4:
         parser.error("Provide two to four scopes in order")
     try:
         if args.run:
             with repair.controller_lock():
-                Series(args.run, trials.DIRECTORY).run()
+                Series(args.run, trials.DIRECTORY, assure=args.assure).run()
         elif args.cancel:
             cancel(trials.DIRECTORY)
         else:

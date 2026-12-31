@@ -11,6 +11,12 @@ n4=${LAB_N4_DRILL:-0}
 validate=0
 n4_probes=12
 challenge=${LAB_CHALLENGE:-0}
+assure=${LAB_ASSURANCE:-0}
+case "$assure:$challenge" in
+    0:*) ;;
+    1:n4|1:n6) cp /nr-cli /lab/assurance.sh /profile/fresh.yaml . ;;
+    *) echo "Fresh UE checks require an isolated trial" >&2; exit 1 ;;
+esac
 case "$challenge:$drill:$n4" in
     0:*) ;;
     n4:0:0) n4=repair ;;
@@ -48,6 +54,7 @@ cp /guest.cpio /tmp/boot.cpio
 {
     printf '%s\n' init ue.yaml gnb.yaml events.sh repair.sh n4.sh
     if [ "$challenge" != 0 ]; then echo trial-probe.sh; fi
+    if [ "$assure" = 1 ]; then printf '%s\n' nr-cli assurance.sh fresh.yaml; fi
     if [ "$validate" = 1 ]; then printf '%s\n' nr-cli session-check.sh; fi
 } | cpio -o -H newc >> /tmp/boot.cpio
 
@@ -56,6 +63,6 @@ exec qemu-system-x86_64 \
     -machine pc,accel=tcg -cpu max -smp 2 -m 1536 \
     -nodefaults -no-reboot -display none -serial stdio "$@" \
     -kernel /kernel -initrd /tmp/boot.cpio \
-    -append "console=ttyS0 quiet panic=1 DB_ADDR=$db N6_DRILL=$drill N4_DRILL=$n4 N4_PROBES=$n4_probes LAB_TRIAL=$trial VALIDATE_PDU=$validate CHALLENGE=$challenge" \
+    -append "console=ttyS0 quiet panic=1 DB_ADDR=$db N6_DRILL=$drill N4_DRILL=$n4 N4_PROBES=$n4_probes LAB_TRIAL=$trial VALIDATE_PDU=$validate CHALLENGE=$challenge ASSURE=$assure" \
     -netdev user,id=mgmt,hostfwd=tcp::9091-:9091,hostfwd=tcp::9092-:9092,hostfwd=tcp::9093-:9093,hostfwd=tcp::9094-:9094,hostfwd=tcp::9095-:9095 \
     -device virtio-net-pci,netdev=mgmt

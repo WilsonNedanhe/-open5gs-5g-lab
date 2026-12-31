@@ -2,6 +2,7 @@
 
 import json
 
+from . import access
 from .policy_status import ACTIVE, FINISHED, REASONS
 from .runbooks import FUNCTIONS
 
@@ -19,8 +20,8 @@ def empty(scope, now):
 
 
 def valid(row, scope):
-    if (not isinstance(row, dict) or set(row) != set(empty(scope, 0)) or row["scope"] != scope
-            or row["stage"] not in STAGES or row["reason"] not in (None, *REASONS, "http", "baseline")
+    if (not isinstance(row, dict) or set(row) - {"access"} != set(empty(scope, 0)) or row["scope"] != scope
+            or row["stage"] not in STAGES or row["reason"] not in (None, *REASONS, "http", "baseline", "access")
             or row["risk"] not in (None, "quiet", "partial", "watch", "warning")
             or type(row["available"]) is not int or not 0 <= row["available"] <= 4
             or any(type(row[k]) is not int or not 0 <= row[k] <= 2 for k in COUNTS)
@@ -30,6 +31,8 @@ def valid(row, scope):
             or any(nf not in FUNCTIONS for nf in row["observed"])
             or not isinstance(row["scores"], dict) or set(row["scores"]) not in (set(), set(FUNCTIONS))
             or any(type(v) not in (int, float) or not 0 <= v <= 1 for v in row["scores"].values())):
+        return False
+    if "access" in row and not access.valid(row):
         return False
     if row["frozen"] and (not row["scores"] or not row["risk"] or
                            not 0 <= row["frozen"] - row["minute"] < 60):

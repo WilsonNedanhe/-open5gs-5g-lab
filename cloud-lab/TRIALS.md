@@ -7,6 +7,7 @@ Prometheus instance and controller journal. The radio and UE are simulated.
 The guest runs Open5GS. There is no public destination or host network change.
 
 Only a trusted operator on the Docker host can start a trial.
+For post-repair registration, see [fresh UE assurance](#verify-service-for-a-fresh-ue).
 For repeated testing, skip manual preparation and use the
 [series controller](#repeat-recovery-trials). The dashboard and
 copilot only read summaries. A forecast cannot authorize a fault or repair.
@@ -212,7 +213,7 @@ cannot establish verification.
   no confirmed injection appear separately as excluded. Active trials
   contribute nothing until they finish or become interrupted.
 - **Median and slowest** measure whole seconds from injection to the final
-  controller verification for successful attempts only. The median of an
+  original tunnel verification for successful attempts only. The median of an
   even number of samples can end in half a second.
 - **Streak** counts consecutive verified attempts since the most recent
   unsuccessful attempt within the window. The last issue includes the
@@ -224,3 +225,90 @@ These are observations of controlled exercises on a simulated UE and
 private host. Compare like workloads and software versions before using
 them as a benchmark. They do not estimate production availability,
 forecast recall or repair performance for other fault classes.
+
+## Verify service for a fresh UE
+
+The ordinary recovery check uses the existing PDU session. A working
+tunnel can survive loss of the N4 association. To verify new subscriber
+access after a repair, opt in to **fresh UE assurance**. It works on
+either isolated path and leaves the ordinary lab alone. The test uses
+the same Open5GS guest and gNB as the original UE, with a separate
+synthetic subscription, equipment identity, radio link and network
+namespace for the new UE. The subscriber seed generates independent
+keys in the disposable project. Never export the profiles.
+
+### One trial
+
+From the checkout root, choose one scope. Wait for the first command to
+finish successfully before running the second. Keep the scope set for
+[manual cleanup](#clean-up).
+
+```bash
+scope=n4
+./cloud-lab/prepare-trial.sh "$scope" --assure
+python3 -m core_agent.trials --run "$scope" --assure
+```
+
+Preparation provisions two profiles but starts only the original UE.
+The second command authorizes the same isolated fault and bounded repair
+as a normal trial, plus one new UE test after the original service
+passes. The controller checks the guest capability before injection.
+Omitting `--assure` at run time leaves the second subscriber idle. A
+guest prepared without it cannot perform the extra check.
+
+### Series
+
+For a series, start with no trial projects and skip manual preparation.
+The following example authorizes two exercises, each with its own fresh
+subscriber and guest.
+
+```bash
+python3 -m core_agent.resilience --run n6 n4 --assure
+```
+
+The [series stop rules](#stop-or-inspect) apply. A failed fresh UE check
+stops the series and leaves its guest for inspection. Withdrawing the
+series before the fresh UE command prevents that command. A command
+already delivered can finish deregistration and observation. The
+controller never retries a failed command, undoes a committed repair
+or grants extra repair time. The service check has up to 120 seconds of
+read-only follow-up after dispatch.
+
+### Evidence required
+
+1. The original tunnel passes its two HTTP responses, later echo and N3
+   packet checks. Only then can the controller send one guest-bound
+   `assure` command within the original 150-second authorization.
+2. The second UE initiates registration. Its own NAS stream must show
+   the authentication challenge, security mode command, successful
+   initial registration and PDU session establishment in order. The
+   AMF authentication request counter must increase without a new
+   rejection. AMF registration successes and SMF session creation
+   successes must each advance by exactly one. These signals together
+   corroborate authentication. No credential or authentication vector
+   is inspected. A network function restart invalidates the comparison.
+3. The fresh namespace has no default route. Its only route to the
+   private HTTP host uses its own tunnel with a distinct UE address.
+   It retrieves two different per-trial payloads. Two independent
+   observations must show two registered UEs, two SMF and UPF sessions,
+   two PCF policies, both PFCP peers, a passing original echo and
+   increasing N3 counters in each direction.
+4. The guest requests deregistration of the new UE. Its tunnel must
+   disappear. The original address must remain, with a fresh HTTP
+   response and a later echo, advancing counters and exactly one
+   registration, session and policy again.
+
+Read **Forecasts → Validation → Recovery trials**, ask the copilot
+“Review N4 fresh UE assurance”, or run `python3 -m core_agent.trials`.
+The fresh UE timeline exposes fixed event names and receipt times.
+The second UE's raw NAS log is consumed inside the guest. Clock values
+are in whole seconds, so adjacent NAS events can have the same timestamp.
+An incomplete result after commit is **unverified**, even when the
+original service passed. Review the last observed step before cleanup.
+
+The reliability table uses original tunnel times from verified trials
+to keep earlier measurements comparable. History lists the full time
+including fresh UE release separately. Old trials have no fresh UE
+evidence. This exercise checks one simulated radio path, one subscription
+profile type, the internet DNN and a private data host. It does not test
+a physical handset, mobility or public Internet access.

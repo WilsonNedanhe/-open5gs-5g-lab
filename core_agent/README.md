@@ -557,6 +557,21 @@ read these results. The local dashboard publishes sanitized summaries in
 `/api/live` under `trials`. Active attempts older than 30 seconds without a
 controller update are shown as interrupted.
 
+### Fresh UE assurance
+
+When a local operator opts in with `--assure`, the controller verifies
+new access after confirming the original tunnel. The dashboard shows
+authentication, registration, PDU and HTTP checks, then release and a
+final original-UE service check. Ask “Review N4 fresh UE assurance”.
+Older trials have no such evidence. The optional `trials.<scope>.access`
+record contains event times, two dual-UE observation times and the final
+probe time. No subscriber identifiers are needed in the report.
+
+See [fresh UE assurance](../cloud-lab/TRIALS.md#verify-service-for-a-fresh-ue)
+for commands and the evidence required. The reliability summary records
+`fresh_attempts` and `fresh_verified` separately. The existing median and
+slowest times continue to cover original service on verified attempts.
+
 ### Recovery reliability
 
 On the same page, expand **History** for N4 or N6. Each path shows the

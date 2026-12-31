@@ -5,9 +5,14 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in
     n4) LAB_PROM_PORT=19094 ;;
     n6) LAB_PROM_PORT=19096 ;;
-    *) echo "Usage: $0 n4|n6" >&2; exit 2 ;;
+    *) echo "Usage: $0 n4|n6 [--assure]" >&2; exit 2 ;;
 esac
-[ "$#" = 1 ] || exit 2
+case "$#:${2:-}" in
+    1:) LAB_ASSURANCE=0 ;;
+    2:--assure) LAB_ASSURANCE=1 ;;
+    *) echo "Usage: $0 n4|n6 [--assure]" >&2; exit 2 ;;
+esac
+export LAB_ASSURANCE
 LAB_CHALLENGE=$1
 export LAB_PROM_PORT LAB_CHALLENGE
 project="corescope-trial-$LAB_CHALLENGE"
