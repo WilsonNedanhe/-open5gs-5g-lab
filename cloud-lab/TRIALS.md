@@ -312,3 +312,41 @@ including fresh UE release separately. Old trials have no fresh UE
 evidence. This exercise checks one simulated radio path, one subscription
 profile type, the internet DNN and a private data host. It does not test
 a physical handset, mobility or public Internet access.
+
+## Locate a subscriber failure
+
+After an assurance attempt, run `python3 -m core_agent.trials` or ask
+the copilot “What caused the fresh UE check to fail in the N6 trial?”.
+Use the original service timestamp to separate the recovered path from
+the failed new connection. Review the last recorded event, the basis for
+the finding and the time of the stop before removing the guest.
+
+| Observation | First checks | Evidence to seek on a new trial |
+| --- | --- | --- |
+| UE received an Authentication Reject | Compare AMF, AUSF and UDM logs and confirm the test profile locally | Challenge, security mode, registration success and no new rejects |
+| Initial registration failed | Check NGAP, PLMN, TAC and the allowed slice at the AMF | Successful initial registration and an additional registered UE |
+| Session reject or forwarding failure after registration | Compare the requested DNN and S-NSSAI with the subscription. Check SMF selection and PFCP peers | A new PDU session at the SMF and UPF |
+| Session exists without a working new tunnel | Check the distinct address and private route in the fresh namespace | The isolated route uses the new tunnel |
+| HTTP check failed | Check N3 packet movement, UPF forwarding, return route and private listener | Two distinct replies while both UEs are active |
+| Release or original service check failed | Check AMF context release, SMF session removal and original UE service | One active registration, session and policy, plus passing original HTTP and echo |
+
+**Interpret the evidence carefully.** A received rejection establishes the
+failed procedure. An aggregate counter increase alone cannot identify a
+subscriber. Missing events, out-of-order messages or stale telemetry can
+leave the cause unknown. In particular, a missing HTTP response alone
+cannot distinguish a routing problem from a stopped application. Check
+the [Open5GS troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/)
+and [configuration guide](https://open5gs.org/open5gs/docs/guide/01-quickstart/).
+
+If PDU establishment times out after registration, the guest checks for
+an Open5GS AMF warning about an unsupported or unsubscribed DNN in the
+slice. Only warnings received between successful registration and the
+timeout qualify. The guest publishes a fixed code without the DNN or UE
+identifier. The warning alone cannot distinguish a subscription mismatch
+from a data network the slice does not support.
+
+The finding never changes the guest or authorizes another attempt. The
+controller keeps the outcome unverified even if the original path passed.
+Inspect the evidence, clean up only the disposable guest and obtain fresh
+authorization for a standalone trial. A series stays on hold for that
+path until a standalone check passes.

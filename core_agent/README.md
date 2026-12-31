@@ -572,6 +572,28 @@ for commands and the evidence required. The reliability summary records
 `fresh_attempts` and `fresh_verified` separately. The existing median and
 slowest times continue to cover original service on verified attempts.
 
+### Subscriber fault localization
+
+Ask “Why did the new UE fail in the N6 trial?” or open **Recovery trials**.
+For a completed, unverified fresh UE check, CoreScope separates the initial
+N4 or N6 fault from the later subscriber problem. The controller stores an
+optional `access.failure` with a validated code and timestamp. It keeps raw
+NAS lines, credentials and identifiers out of the report.
+
+The CLI and local dashboard derive `trials.<scope>.diagnosis` from that
+record. The finding includes the affected stage, supporting observation,
+last event, areas to investigate, recovery criteria and Open5GS sources.
+An AMF counter alone cannot establish which UE received a reject.
+Incomplete telemetry or a timeout leaves the cause unresolved. An active,
+withdrawn or interrupted check never produces a subscriber diagnosis.
+History groups recurring failures by stage and code. Verified service
+still requires every fresh UE check to pass.
+
+Open **Explore subscriber faults** to review synthetic examples from the
+same rules. They are delivered separately in `/api/config` and never
+enter the trial history, training data or controller. See the
+[operator guide](../cloud-lab/TRIALS.md#locate-a-subscriber-failure).
+
 ### Recovery reliability
 
 On the same page, expand **History** for N4 or N6. Each path shows the

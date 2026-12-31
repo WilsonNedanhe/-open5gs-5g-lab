@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from statistics import median
 
-from . import trial_results
+from . import access_faults, trial_results
 from .policy_status import FINISHED
 
 LIMIT = 32
@@ -84,6 +84,14 @@ def describe(rows):
     fresh = [r for r in injected if r.get("access", {}).get("requested")]
     counts = Counter(r["stage"] for r in injected)
     failures = [r for r in rows if r["stage"] != "verified"]
+    findings = {r["issued"]: access_faults.diagnose(r) for r in failures}
+
+    def signature(row):
+        finding = findings[row["issued"]]
+        if finding:
+            return finding["stage"], finding["code"]
+        return row["stage"], row["reason"]
+
     last = failures[-1] if failures else None
     lesson = None
     if last:
@@ -91,9 +99,10 @@ def describe(rows):
         if last["reason"] == "access":
             key = "access"
         lesson = dict(stage=last["stage"], reason=last["reason"], updated=last["updated"],
-                      occurrences=sum(r["stage"] == last["stage"] and r["reason"] == last["reason"]
-                                      for r in failures),
+                      occurrences=sum(signature(r) == signature(last) for r in failures),
                       advice=ADVICE.get(key, "Review the preflight, fault evidence and approval window."))
+        if finding := findings[last["issued"]]:
+            lesson.update(advice=f'{finding["title"]} · {finding["detail"]} {finding["advice"]}')
     return dict(attempts=len(rows), injected=len(injected), verified=len(good),
                 excluded=len(rows)-len(injected), counts=dict(counts),
                 fresh_attempts=len(fresh), fresh_verified=sum(r["stage"] == "verified" for r in fresh),
@@ -102,6 +111,7 @@ def describe(rows):
                 streak=sum(1 for r in good if not last or r["issued"] > last["updated"]),
                 hold=bool(rows and rows[-1]["stage"] != "verified"), lesson=lesson,
                 timeline=[dict(stage=r["stage"], reason=r["reason"], at=r["updated"],
+                               finding=f["detail"] if (f := findings.get(r["issued"])) else None,
                                injected=bool(r["injected"]),
                                seconds=duration(r) if r["stage"] == "verified" else None,
                                assurance_seconds=r["updated"]-r["injected"]

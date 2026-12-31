@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from core_agent import access, autonomy, trial_history, copilot, dashboard, repair, trial_results as results, trials
+from core_agent import access, access_faults, autonomy, trial_history, copilot, dashboard, repair, trial_results as results, trials
 from core_agent.monitor import Monitor
 from core_agent.telemetry import Snapshot, TelemetryError, Trial
 
@@ -206,7 +206,8 @@ class TrialLifecycle(unittest.TestCase):
                              sample(64, "committed", scope), final or sample(70, "committed", scope), *extra])
         self.controller.run()
 
-    def assurance(self, scope="n6", *, event_changes=None, counters=None, dual=None, final=None, fail=False):
+    def assurance(self, scope="n6", *, event_changes=None, counters=None, dual=None, final=None, fail=False,
+                  stop=None):
         baseline = dict(id=62, auth=1, reject=0, registrations=1, created=1, upf=1,
                         **dict.fromkeys(access.BOOTS, 100))
         events = dict(zip(access.STEPS, (T+i for i in (71, 72, 73, 74, 75, 76, 77, 79, 85, 100, 103))))
@@ -218,6 +219,10 @@ class TrialLifecycle(unittest.TestCase):
             self.clock.time.return_value = T+now
             data = dict(baseline, auth=2, registrations=2, created=2, upf=2 if now < 100 else 1, published=T+now)
             data.update(counters or {})
+            if stop:
+                last, code = stop
+                data.update(failure=code)
+                return data, {k:v for k,v in events.items() if v <= events[last]}, T+now
             if now == 108:
                 self.clock.monotonic.return_value = 125
             return data, {k: v for k, v in events.items() if v <= T+now}, T+now if fail else 0
@@ -258,6 +263,60 @@ class TrialLifecycle(unittest.TestCase):
         with patch.object(access, "baseline", side_effect=TelemetryError("not prepared")), self.assertRaises(TelemetryError):
             self.exercise(assure=True)
         self.dispatch.assert_not_called()
+
+    def test_guest_failure_is_localized_without_another_command_or_false_recovery(self):
+        for scope, last, code, stage in (
+            ("n4", "challenge", "auth_reject", "authentication"),
+            ("n6", "security", "registration_failed", "registration"),
+            ("n4", "registered", "session_reject", "session"),
+            ("n6", "registered", "dnn_slice", "session"),
+            ("n6", "registered", "sm_forwarding", "session"),
+            ("n6", "pdu", "tunnel", "tunnel"),
+            ("n4", "first", "http", "http"),
+            ("n6", "challenge", "nas_timeout", "authentication"),
+        ):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as work:
+                self.folder = Path(work)
+                self.clock.time.return_value = T
+                self.clock.monotonic.return_value = 0
+                self.dispatch.reset_mock()
+                with self.assertRaises(repair.Refused):
+                    self.assurance(scope, stop=(last,code))
+                self.assertEqual([c.args[1] for c in self.dispatch.call_args_list], ["begin","apply","commit","assure"])
+                rows = results.read(self.folder, T+110)
+                row = rows[scope]
+                self.assertEqual((row["stage"],row["reason"]), ("unverified","access"))
+                self.assertEqual(row["access"]["failure"], dict(code=code, at=T+83))
+                diagnosis = access_faults.present(rows)[scope]["diagnosis"]
+                self.assertEqual((diagnosis["last"], diagnosis["stage"]), (last, stage))
+                self.assertNotIn("diagnosis", row)
+                self.assertTrue(trial_history.report(self.folder, T+110)["paths"][scope]["hold"])
+                frame = dashboard.replay("abrupt",T)[0]
+                frame.update(time=T+110, trials=rows)
+                question = "What was the cause of the " + scope + " fresh UE failure?"
+                answer = copilot.answer(frame,question,source="live",now=T+111)
+                for field in ("detail","advice","verify"):
+                    self.assertIn(diagnosis[field], [v["value"] for v in answer["facts"]])
+                self.assertEqual([ref["url"] for ref in answer["references"]], list(diagnosis["sources"]))
+                self.assertFalse(copilot.answer(frame,question,source="live",now=T+150)["facts"])
+
+    def test_conflicting_counters_and_incomplete_observations_are_not_ue_rejections(self):
+        for case, code in ((dict(counters={"reject":1}),"reject_count"),
+                           (dict(counters={"open5gs-smf":12}),"counters"),
+                           (dict(event_changes={"started":T+50}),"inconsistent"),
+                           (dict(dual={"policies":1}),"dual"),
+                           (dict(final={"n6_success":0}),"service"),
+                           (dict(final={"registered":2}),"timeout")):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as work:
+                self.folder = Path(work)
+                self.clock.time.return_value = T
+                self.clock.monotonic.return_value = 0
+                with self.assertRaises(repair.Refused):
+                    self.assurance(**case)
+                row = results.read(self.folder, T+112)["n6"]
+                finding = access_faults.diagnose(row)
+                self.assertEqual(finding["code"], code)
+                self.assertNotEqual(finding["basis"], "Guest observation")
 
     def test_no_fresh_ue_on_original_http_failure(self):
         with patch.object(access, "baseline", return_value={}), self.assertRaises(repair.Refused):

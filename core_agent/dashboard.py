@@ -11,7 +11,7 @@ from pathlib import Path
 from random import Random
 from urllib.parse import parse_qs, urlsplit
 
-from . import drills, function_audit, function_models, function_study, risk, trial_history, trial_results, validation_demo
+from . import access_faults, drills, function_audit, function_models, function_study, risk, trial_history, trial_results, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .function_validation import Observer
@@ -276,8 +276,9 @@ class Live:
         if self.validation:
             if self.history.audit:
                 directory = self.history.audit.parent / "trials"
-                frame["trials"] = trial_results.read(directory, stamp)
-                frame["resilience"] = trial_history.report(directory, stamp, frame["trials"])
+                trials = trial_results.read(directory, stamp)
+                frame["resilience"] = trial_history.report(directory, stamp, trials)
+                frame["trials"] = access_faults.present(trials)
             frame["validation"] = self.validation.update(self.history.report, snapshot, stamp)
             watch = self.service_watch.update(snapshot, stamp)
             observed = self.outcomes.update(self.history.report, snapshot, stamp, watch)
@@ -362,6 +363,7 @@ class Handler(BaseHTTPRequestHandler):
         if target.path == "/api/config":
             data = {
                 "guides": {name: asdict(guide) for name, guide in GUIDANCE.items()},
+                "accessExamples": access_faults.examples(),
                 "cloudLab": live.history.monitor.cloud_lab,
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),

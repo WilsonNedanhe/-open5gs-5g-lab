@@ -4,7 +4,7 @@ import argparse
 import json
 import time
 
-from . import access, autonomy, function_models, ranges, repair, risk, trial_history, trial_results
+from . import access, access_faults, autonomy, function_models, ranges, repair, risk, trial_history, trial_results
 from .labcheck import REQUIRED
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
@@ -144,6 +144,9 @@ class TrialApproval(autonomy.Approval):
         if stage == "confirming" and sample:
             self.last_proof = sample
         self.publish()
+        if finding := access_faults.diagnose(r):
+            print(f'Fresh UE · {finding["title"]} · {finding["basis"]}\n{finding["detail"]}\n'
+                  f'{finding["advice"]}\n{finding["verify"]}', flush=True)
 
     def matches(self, sample):
         return (super().matches(sample) and sample.trial.id == self.ticket
@@ -258,6 +261,14 @@ class TrialApproval(autonomy.Approval):
     def confirm_access(self, original):
         """Only launch the fresh UE after independently confirming the original tunnel."""
         state = self.row["access"]
+
+        def stop(code, message, at=None):
+            # Persist only a bounded code and clock in the final unverified record.
+            # The presentation layer derives advice from these validated fields.
+            if code:
+                state["failure"] = dict(code=code, at=at if at is not None else int(time.time()))
+            raise Refused(message)
+
         state["original"] = int(time.time())
         self.reason = None
         before = access.baseline(self.url, self.scope, self.ticket)
@@ -272,25 +283,32 @@ class TrialApproval(autonomy.Approval):
         while time.monotonic() < deadline:
             data, events, failed = access.read(self.url, self.scope, self.ticket)
             if (not access.sequence(events, state["requested"], data["published"])
+                    or failed and failed < max([state["requested"], *state["checks"]])
                     or any(events.get(k) != t for k, t in state["events"].items())):
-                raise Refused("Fresh UE evidence changed or predates authorization")
+                stop("inconsistent", "Fresh UE evidence changed or predates authorization")
             if state["checks"] and "release" in events and events["release"] <= state["checks"][-1]:
-                raise Refused("Fresh UE release overlaps the two-UE evidence")
+                stop("inconsistent", "Fresh UE release overlaps the two-UE evidence")
             state["events"] = events
             self.publish()
+            issue = access.counter_issue(before, data)
+            if issue == "counters":
+                stop(issue, "Core restart, reset or competing activity during assurance")
             if failed:
-                raise Refused("The guest could not complete the fresh UE check")
+                stop(data.get("failure"), "The guest could not complete the fresh UE check", failed)
+            if issue:
+                stop(issue, "AMF authentication rejects increased during assurance")
             accepted = access.changed(before, data)
             current = repair.current(self.url, self.ticket, self.scope)
             t = current.trial
-            if (t.stage != "committed" or t.changed != self.row["committed"] or t.validate
-                    or not service_up(current, time.time())):
-                raise Refused("The original service or guest changed during assurance")
+            if t.stage != "committed" or t.changed != self.row["committed"] or t.validate:
+                stop("inconsistent", "The committed guest changed during assurance")
+            if not service_up(current, time.time()):
+                stop("service", "Could not confirm original service during assurance")
             if time.time()-self.updated >= 8:
                 self.record("confirming")
             checks = state["checks"]
             if "release" in events and len(checks) != 2:
-                raise Refused("No two independent observations of both UEs before release")
+                stop("dual", "No two independent observations of both UEs before release")
             if len(checks) < 2:
                 after = events.get(("first", "second")[len(checks)])
                 count = 2
@@ -313,7 +331,7 @@ class TrialApproval(autonomy.Approval):
                 last = current
                 self.publish()
             time.sleep(1)
-        raise Refused("Fresh UE registration, service or release could not be verified")
+        stop("timeout", "Fresh UE registration, service or release could not be verified")
 
 
 def preflight(scope, wait, *, progress=None):
@@ -355,7 +373,7 @@ def main():
         elif args.cancel:
             autonomy.cancel(DIRECTORY)
         else:
-            print(json.dumps(trial_results.read(DIRECTORY, time.time()), indent=2))
+            print(json.dumps(access_faults.present(trial_results.read(DIRECTORY, time.time())), indent=2))
     except (Refused, OSError, TelemetryError, KeyboardInterrupt) as exc:
         print("Trial stopped.", (str(exc) or "Interrupted").rstrip(".") + ". Check the guest and saved evidence.")
         return 1

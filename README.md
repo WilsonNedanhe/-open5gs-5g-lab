@@ -134,6 +134,10 @@ copilot “Review N4 recovery reliability”.
 also checks whether a second simulated device can authenticate, register,
 establish a new PDU session and retrieve two HTTP responses after repair.
 It then releases that device and rechecks the original UE.
+If the check stops, CoreScope [localizes the failure](cloud-lab/TRIALS.md#locate-a-subscriber-failure)
+and shows the last event, recommended Open5GS checks and recovery criteria.
+Open **Recovery trials → Explore subscriber faults** to inspect seven
+examples without starting a guest.
 
 Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
 to examine synthetic faults, compare predictions with monitor events and

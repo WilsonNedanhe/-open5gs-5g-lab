@@ -2,6 +2,7 @@
 
 import re
 
+from . import access_faults
 from .model import classify
 from .policy_status import ACTIVE
 from .runbooks import FUNCTIONS, GUIDANCE, GUIDES, METRICS, QUICKSTART, TROUBLE
@@ -93,8 +94,9 @@ def route(question, focus, port):
         return "action", "core", "rules"
     reliability = re.search(r"\b(resilience|repeatability|trial (?:series|history|reliability)|"
                             r"recovery (?:series|reliability)|repair reliability|(?:n4|n6) reliability)\b", text)
-    if reliability or re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?|fresh ue|service assurance)\b", text):
-        if re.search(r"\b(inject|launch|trigger|cause)\b", text):
+    if reliability or re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?|"
+                                r"fresh ue|new (?:ue|subscriber)|service assurance|subscriber trial)\b", text):
+        if re.search(r"\b(inject|launch|trigger)\b|^cause\b", text):
             return "action", "core", "rules"
         scopes = set(re.findall(r"\b(n4|n6)\b", text))
         by_scope = {"n4": "association", "n6": "reachability"}
@@ -240,13 +242,14 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
         trials = data.get("trials")
         if not live or stale or not trials:
             return reply("No current trial report", "Use the live dashboard with local trial history.", refs=())
+        sources = {}
         for scope, guide in (("n4", "association"), ("n6", "reachability")):
             if topic not in (guide, "core") or scope not in trials:
                 continue
             row = trials[scope]
             fact(scope.upper() + " trial", row["stage"], row.get("updated"))
             if row.get("detected"):
-                fact("Observed cause", "The guest isolated N4. Both peers lost association while the UE echo passed."
+                fact("Initial fault", "The guest isolated N4. Both peers lost association while the UE echo passed."
                      if scope == "n4" else "The private N6 host suppressed echo replies while N4 stayed associated.")
                 fact("Combined forecast", "Warning before injection" if row["risk"] == "warning"
                      else "No warning before injection")
@@ -264,6 +267,13 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
                     fact("After release", "One UE and one session remain. Original HTTP and echo passed.",
                          fresh["final"])
                     fact("Full assurance", f'{row["updated"]-row["injected"]} s from fault injection')
+                elif finding := access_faults.diagnose(row):
+                    label = scope.upper() + " fresh UE"
+                    fact(label, f'{finding["title"]} · {finding["path"]}', finding["at"])
+                    fact(finding["basis"], finding["detail"])
+                    fact("Next check", finding["advice"])
+                    fact("Verify recovery", finding["verify"])
+                    sources.update(dict.fromkeys(finding["sources"]))
                 else:
                     fact("Fresh UE", f'Incomplete · {len(fresh["checks"])} of 2 dual-UE checks witnessed')
             elif "fresh ue" in question.lower() or "assurance" in question.lower():
@@ -272,6 +282,7 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
                      "These tests use separate Open5GS guests. Forced faults are excluded from live learning."
                      if facts else "No recorded exercise for this scope.",
                      "N4 checks PFCP association. N6 checks private echo. Neither proves public Internet access.",
+                     refs=tuple(sources) or None,
                      prompts=["Review N4 trial", "Review N6 trial", "Recovery reliability"])
     if intent == "validation":
         result = data.get("validation")

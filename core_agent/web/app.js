@@ -1,4 +1,4 @@
-import { renderTrials } from "./trials.js"
+import { exampleDialog, renderTrials } from "./trials.js"
 import { renderOutcomes } from "./outcomes.js"
 import { renderValidation } from "./validation.js"
 import { renderFunctions } from "./functions.js"
@@ -482,6 +482,7 @@ function investigation(e){
 }
 
 function detail(type,id) {
+  if(type==="ue-example")return exampleDialog(config.accessExamples,id,sourceLinks)
   if(type==="policy")return ["Automatic repairs",policyDetails()]
   if(type==="causes")return causeDetails(byKey(id))
   if(type==="forecast")return ["N3 early warning",forecastDetails(data.forecast)]
@@ -595,6 +596,7 @@ function openDialog(type,id){
   el("dialog-title").textContent=title
   el("body").innerHTML=html
   if(!modal.open) modal.showModal()
+  if(type==="ue-example")modal.querySelector('[aria-pressed="true"]').focus({preventScroll:true})
   modal.scrollTop=0
 }
 function closeDialog(){
@@ -635,7 +637,7 @@ function navigate() {
   window.scrollTo(0,0)
 }
 function maintenance(){
-  renderTrials(el("trials"),data,live(),offline,icon)
+  renderTrials(el("trials"),data,live(),offline,icon,sourceLinks)
   renderOutcomes({panel:el("outcomes"),notice:el("service-notice"),data,selected:selectedFunction,step,live:live(),offline,icon})
   renderFunctions({panel:el("functions"),data,selected:selectedFunction,step,live:live(),offline,icon})
   renderValidation({panel:el("validation"),data,scenario,step,live:live(),offline,icon})

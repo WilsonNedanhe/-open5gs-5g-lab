@@ -27,24 +27,57 @@ const accessEvents={
   release:"Deregistration requested",restored:"Original HTTP after release"
 }
 
-function assurance(r,icon){
+function finding(f,sourceLinks){
+  const last=f.last? `Last event · ${accessEvents[f.last]} at ${stamp(f.last_at)}`:""
+  return `<div class="ue-finding">
+    <div class="ue-observation">
+      <div class="inline"><span class="tag">${f.basis}</span>${f.at?stamp(f.at):"Simulated example"}</div>
+      <h3>${f.title}</h3><p>${f.detail}</p>
+      ${last?`<small>${last}</small>`:""}
+    </div>
+    <div><h4>Check next · ${f.path}</h4><p>${f.advice}</p>
+      <h4>Verify recovery</h4><p>${f.verify}</p>
+      ${sourceLinks(f)}
+    </div>
+  </div>`
+}
+
+const explore=icon=>`<button class="text-link ue-explore" data-action="ue-example" data-id="authentication">
+  ${icon("book",16)} Explore subscriber faults ${icon("right",14)}</button>`
+
+export function exampleDialog(examples,id,sourceLinks){
+  const current=examples.find(f=>f.stage===id) || examples[0]
+  return ["Subscriber fault examples",`
+    <p>Explore simulated outcomes. These examples never start a trial or change live history.</p>
+    <div class="ue-choices" role="group" aria-label="Select an example">
+      ${examples.map(f=>`<button data-action="ue-example" data-id="${f.stage}" aria-pressed="${f===current}">${f.title}</button>`).join("")}
+    </div>
+    ${finding(current,sourceLinks)}`]
+}
+
+function assurance(r,icon,sourceLinks){
   const a=r.access,e=a.events,ok=r.stage==="verified"
   const running=["armed","baseline","observing","applying","verifying","committing","confirming"].includes(r.stage)
+  const missing=running?"Awaiting":"No confirmation of"
   const steps=[
-    ["Authentication",e.security && a.checks.length,e.security?"Challenge and security mode observed":"Awaiting challenge and security mode"],
-    ["Registration",e.registered && a.checks.length,e.registered?"New UE accepted by the AMF":"Awaiting registration acceptance"],
+    ["Authentication",e.security && a.checks.length,e.security?"Challenge and security mode observed":missing+" security mode"],
+    ["Registration",e.registered && a.checks.length,e.registered?"UE reported registration success":missing+" registration acceptance"],
     ["PDU & HTTP",a.checks.length===2,`${Number(!!e.first)+Number(!!e.second)} of 2 HTTP replies on the new tunnel`],
-    ["Release",ok,ok?"Original UE passed HTTP and echo":"Awaiting one UE and one session"]
+    ["Release",ok,ok?"Original UE passed HTTP and echo":missing+" release and original service"]
   ]
+  const stage=r.diagnosis?.stage
+  const stopped=({authentication:0,registration:1,session:2,http:2,tunnel:2,release:3})[stage]
   const title=r.scope.toUpperCase()+" · Fresh UE assurance"
   const detail=ok?`Original tunnel verified in ${a.original-r.injected} s · Full assurance in ${r.updated-r.injected} s`:
-    a.requested?"The second UE uses a separate subscription and radio link.":"The second UE requires verified service on the original tunnel."
+    a.original?`Original tunnel verified in ${a.original-r.injected} s · ${running?"Testing the second UE":"Fresh UE check incomplete"}`:
+      "The second UE requires verified service on the original tunnel."
   return `<section class="panel ue-assurance">
     <div class="section-title"><h2>${icon("network",18)}${title}</h2>
       <span class="tag ${ok?"trial-good":""}">${ok?"Verified":running?"In progress":"Incomplete"}</span></div>
     <p>${detail}</p>
-    <ol>${steps.map(([label,done,note],index)=>`<li class="${done?"pass":""}">
-      <span>${done?icon("done",15):index+1}</span><div><strong>${label}</strong><small>${note}</small></div></li>`).join("")}</ol>
+    <ol>${steps.map(([label,done,note],index)=>`<li class="${stopped===index?"ue-stop":done?"pass":""}">
+      <span>${stopped===index?"!":done?icon("done",15):index+1}</span><div><strong>${label}</strong><small>${note}</small></div></li>`).join("")}</ol>
+    ${r.diagnosis?finding(r.diagnosis,sourceLinks):""}
     <p>${a.checks.length} of 2 independent observations confirmed two registered UEs, two sessions and two policies.
       ${ok?"The test UE was released.":running?"":"Review the last event in the trial timeline."}</p>
   </section>`
@@ -67,6 +100,7 @@ function card(scope,r,icon,opened){
     timeline.push(["Original service verified",r.access.original],["Fresh UE authorized",r.access.requested],
       ...Object.entries(r.access.events).map(([k,t])=>[accessEvents[k],t]),
       ...r.access.checks.map((t,i)=>["Both UEs active · "+(i+1),t]),["Original UE rechecked",r.access.final])
+    if(r.diagnosis)timeline.push(["Check stopped · "+r.diagnosis.title,r.diagnosis.at])
   }
   const view=r.risk==="warning"?"Combined warning":"No combined warning"
   return `<section class="panel trial-card">${head}
@@ -75,7 +109,7 @@ function card(scope,r,icon,opened){
       <div><small>Guest commit</small><strong>${elapsed(r,"committed")}</strong></div>
       <div><small>${r.access?"Full assurance":"Service verified"}</small><strong>${ok?elapsed(r,"updated"):"—"}</strong></div></div>
     <p>${r.detected?diagnosis:"Waiting for confirmation from the affected service and guest logs."}</p>
-    ${r.reason||r.stage==="interrupted"?`<p class="trial-warning">${reasons[r.reason]||"Controller updates stopped. Check the guest before another trial."}</p>`:""}
+    ${r.reason||r.stage==="interrupted"?`<p class="trial-warning">${r.diagnosis?.detail||reasons[r.reason]||"Controller updates stopped. Check the guest before another trial."}</p>`:""}
     <h3>Verification checks</h3>
     <div class="trial-checks">${checks.map(([label,n])=>`<div><span>${label}</span><b class="${n===2?"complete":""}">${n} / 2</b></div>`).join("")}</div>
     <div class="trial-forecast"><h3>${r.frozen?view:"Awaiting forecast"}</h3>
@@ -117,7 +151,7 @@ function seriesHeader(series,icon){
       return `<li class="${done?"done":active?"active":""}" ${active?'aria-current="step"':""}>
         ${done?icon("done",14):i+1} ${scope.toUpperCase()}</li>`
     }).join("")}</ol>`:""}
-    <span class="tag">Read only</span></section>`
+    ${explore(icon)}<span class="tag">Read only</span></section>`
 }
 
 const seconds=n=>n==null?"—":n+" s"
@@ -151,7 +185,7 @@ function reliability(path,scope,open){
       <li><time>${date(row.at)} · ${stamp(row.at)}</time><span class="${row.stage==="verified"?"passed":"issue"}">${stages[row.stage]}</span>
       <b>${row.injected?seconds(row.seconds):"Excluded"}</b>
       ${row.assurance_seconds?`<p>Full fresh UE assurance · ${seconds(row.assurance_seconds)}</p>`:""}
-      ${row.reason?`<p>${reasons[row.reason]}</p>`:""}</li>`).join("")}
+      ${row.reason?`<p>${row.finding||reasons[row.reason]}</p>`:""}</li>`).join("")}
     </ol>
   </details>${pending?`<p class="recovery-hold">${scope.toUpperCase()} series on hold. ${pending}</p>`:""}`
 }
@@ -166,7 +200,7 @@ function historyPanel(history,opened){
 }
 
 
-export function renderTrials(panel,data,live,offline,icon){
+export function renderTrials(panel,data,live,offline,icon,sourceLinks){
   const trials=data.trials
   const stale=offline || Date.now()/1000-data.time>30 || data.time>Date.now()/1000+5
   const history=data.resilience
@@ -174,13 +208,13 @@ export function renderTrials(panel,data,live,offline,icon){
   if(!live || stale || !trials || (!Object.keys(trials).length && !hasHistory)){
     const msg=!live?"Switch to Live Prometheus for saved lab results.":stale?"Waiting for a current dashboard poll.":
       "This read-only view shows trials from the local controller. Start a separate N4 or N6 test guest to collect evidence."
-    panel.innerHTML=`<section class="panel risk-empty"><h2>Waiting for trial evidence</h2><p>${msg}</p></section>`
+    panel.innerHTML=`<section class="panel risk-empty"><h2>Waiting for trial evidence</h2><p>${msg}</p>${explore(icon)}</section>`
     return
   }
   const opened=[...panel.querySelectorAll("details[open]")].map(e=>e.dataset.scope)
   const focus=panel.contains(document.activeElement)?document.activeElement:null
   const checks=Object.values(trials).filter(r=>r.access).sort((a,b)=>b.updated-a.updated)
-  panel.innerHTML=checks.map(r=>assurance(r,icon)).join("")+seriesHeader(history?.series,icon)+historyPanel(history,opened)+`
+  panel.innerHTML=checks.map(r=>assurance(r,icon,sourceLinks)).join("")+seriesHeader(history?.series,icon)+historyPanel(history,opened)+`
     <h2 class="trial-latest">Latest attempt by path</h2>
     <div class="trial-grid">${["n4","n6"].map(s=>card(s,trials[s],icon,opened.includes(s))).join("")}</div>
     <p class="trial-note">Each guest uses a simulated UE and a private data host. Verification requires two fresh HTTP responses through the existing tunnel, plus a later passing echo and packet movement in both directions. These exercises stay outside live learning. A forced fault does not establish live prediction accuracy.</p>`

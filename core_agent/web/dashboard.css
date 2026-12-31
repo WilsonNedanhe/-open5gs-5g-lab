@@ -1005,3 +1005,28 @@ main:has(#outcomes:not([hidden])) #service-notice,.synthetic #service-notice{dis
   .ue-assurance strong{margin:0}
   .ue-assurance p{font-size:12px}
 }
+
+/* Evidence for an incomplete fresh UE trial and offline examples */
+.ue-assurance .ue-stop,.ue-finding .tag{background:#fff3dc;color:#8a4904}
+.ue-assurance .ue-stop>span{background:#ffe1ab;color:#884200}
+.ue-explore{margin:0;font-size:13px}
+.risk-empty .ue-explore{margin:16px auto 0}
+.ue-finding{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:20px;align-items:start;padding:16px 0;margin:14px 0;border-block:1px solid var(--line)}
+.ue-finding h3{margin:10px 0 5px;font-size:17px;letter-spacing:-.4px}
+.ue-finding h4{font-size:13px;margin:14px 0 4px}
+.ue-finding h4:first-child{margin-top:0}
+.ue-finding .refs{margin-top:8px}
+.ue-observation{background:#f6f7fb;padding:16px;border-radius:10px}
+.ue-observation small{display:block;color:#56617e;margin-top:10px;font-size:12px;line-height:1.5}
+.ue-choices{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.ue-choices button{font-size:12px;font-weight:550;padding:8px 10px;border-radius:8px;border:1px solid #dee2ed}
+.ue-choices button:hover{background:#f7f6ff}
+.ue-choices [aria-pressed=true]{color:var(--purple);background:#f0edff;border-color:#b9aafa}
+#body .ue-finding{display:block;border:none;padding:0;margin:16px 0 0}
+#body .ue-finding p{font-size:13px;margin-top:4px}
+#body .ue-observation{margin-bottom:16px}
+@media(max-width:765px){
+  .ue-finding{grid-template-columns:minmax(0,1fr);gap:14px}
+  .ue-observation{padding:13px}
+  .ue-explore{font-size:12px}
+}
