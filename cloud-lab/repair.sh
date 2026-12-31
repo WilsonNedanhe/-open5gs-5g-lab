@@ -63,8 +63,31 @@ can_commit() {
     fi
 }
 cleanup() {
+    if [ -n "${serial_reader:-}" ]; then kill "$serial_reader" 2>/dev/null || true; fi
     if [ "$scope" = n4 ]; then restore_n4; else echo 0 > "$setting"; fi
 }
+# An isolated challenge never injects a fault at boot. Only one matching
+# command can start the existing bounded exercise on this guest.
+if [ "${CHALLENGE:-0}" != 0 ]; then
+    [ "$CHALLENGE" = "$scope" ] || exit 1
+    # Keep partial serial frames in the kernel until the final newline.
+    stty icanon -echo <&3
+    IFS= read -r -t 1800 command <&3 || exit 1
+    [ "$command" = "begin $trial" ] && [ -f /run/challenge.prom ] || exit 1
+    # Keep serial reads out of the timed loop. An ash read timeout in
+    # the middle of a frame must never discard the start of a decision.
+    # One reader publishes complete lines, never a partial command.
+    (
+        n=1
+        while [ "$n" -le 4 ] && IFS= read -r line <&3; do
+            printf '%s\n' "$line" > /run/decision.next
+            mv /run/decision.next "/run/decision.$n"
+            n=$((n + 1))
+        done
+    ) &
+    serial_reader=$!
+    decision=1
+fi
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 tick
@@ -73,7 +96,15 @@ change 1
 record pending
 while true; do
     command=
-    IFS= read -r -t 1 command <&3 || command=
+    if [ -n "${serial_reader:-}" ]; then
+        sleep 1
+        if [ -f "/run/decision.$decision" ]; then
+            IFS= read -r command < "/run/decision.$decision"
+            decision=$((decision + 1))
+        fi
+    else
+        IFS= read -r -t 1 command <&3 || command=
+    fi
     tick
     if [ -n "$command" ]; then
         case "$command" in

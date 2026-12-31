@@ -91,6 +91,12 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    if re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?)\b", text):
+        if re.search(r"\b(inject|launch|trigger|cause)\b", text):
+            return "action", "core", "rules"
+        scopes = set(re.findall(r"\b(n4|n6)\b", text))
+        by_scope = {"n4": "association", "n6": "reachability"}
+        return "trials", by_scope[next(iter(scopes))] if len(scopes) == 1 else "core", "rules"
     named = set(re.findall(r"\b(amf|smf|upf|pcf)\b", text))
     if (re.search(r"\b(return stall|n3 stall|fast detection|(?:abrupt|sudden) (?:n3|upf|faults?))\b", text)
             or (named or re.search(r"\b(functions?|nfs?)\b", text)) and
@@ -188,6 +194,29 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "trials":
+        trials = data.get("trials")
+        if not live or stale or not trials:
+            return reply("No current trial report", "Use the live dashboard with local trial history.", refs=())
+        for scope, guide in (("n4", "association"), ("n6", "reachability")):
+            if topic not in (guide, "core") or scope not in trials:
+                continue
+            row = trials[scope]
+            fact(scope.upper() + " trial", row["stage"], row.get("updated"))
+            if row.get("detected"):
+                fact("Observed cause", "The guest isolated N4. Both peers lost association while the UE echo passed."
+                     if scope == "n4" else "The private N6 host suppressed echo replies while N4 stayed associated.")
+                fact("Combined forecast", "Warning before injection" if row["risk"] == "warning"
+                     else "No warning before injection")
+                fact("Confirmed fault", f'{row["detected"]-row["injected"]} s after injection')
+            if row["stage"] == "verified":
+                fact("After guest commit", "Two healthy observations and two new HTTP responses via the UE",
+                     row["updated"])
+        return reply("Isolated recovery trials",
+                     "These tests use separate Open5GS guests. Forced faults are excluded from live learning."
+                     if facts else "No recorded exercise for this scope.",
+                     "N4 checks PFCP association. N6 checks private echo. Neither proves public Internet access.",
+                     prompts=["Review N4 trial", "Review N6 trial"])
     if intent == "validation":
         result = data.get("validation")
         if not result or stale or (live and not 0 <= now - result["last"] <= 30):

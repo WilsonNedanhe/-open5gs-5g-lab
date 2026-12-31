@@ -83,6 +83,7 @@ incident shown above the question field to ask about another event.
 | What happened with N4 repairs? | Prior controller outcomes and separate new-session tests |
 | What is the fault risk? | Current heartbeat timeout reports, failed registrations, session setup delay, process load and the next checks |
 | Which function is at risk? | Separate 15-minute AMF, SMF, UPF and PCF scores |
+| Review N6 trial | Isolated trial result, diagnosis and post-commit evidence |
 | Review UPF outcomes | Recent prediction errors, shadow learning and the rapid N3 check |
 | What is the UPF risk? | N3 forecast, possible causes, Open5GS checks and agreement on a separate simulation set |
 | How many false alarms? | Current and shadow warning scores, excluded observations and the current calibration decision |
@@ -537,6 +538,23 @@ and 70 seconds. The prediction remains a miss. The offline audit uses
 separate seeded scenarios and an idealized trailing packet window. Real
 detection time depends on workload and scrape timing. Replay and audit
 data never enter live history.
+
+## Recovery trials
+
+Open **Forecasts → Validation → [Recovery trials](http://127.0.0.1:3100/#trials)**
+or run `python3 -m core_agent.trials` to inspect the local controller's
+latest N4 and N6 results. These trials run on separate Open5GS guests.
+The controller freezes the combined forecast and four function scores
+before the first intervention. It saves fault evidence, temporary checks,
+post-commit verification and two independent HTTP responses through the
+existing UE tunnel. A later UE echo and packet movement in both directions
+must also pass. The data stays outside the normal validation checkpoints.
+
+See [isolated recovery trials](../cloud-lab/TRIALS.md) for preparation,
+authorization, withdrawal and cleanup. The browser and copilot can only
+read these results. The local dashboard publishes sanitized summaries in
+`/api/live` under `trials`. Active attempts older than 30 seconds without a
+controller update are shown as interrupted.
 
 ## Prediction validation
 

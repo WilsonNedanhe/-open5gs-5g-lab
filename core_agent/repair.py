@@ -39,25 +39,37 @@ def controller_lock():
         yield
 
 
-def audit(ticket, event, **details):
-    AUDIT.parent.mkdir(exist_ok=True, mode=0o700)
+def audit(ticket, event, *, path=None, **details):
+    path = path or AUDIT
+    path.parent.mkdir(exist_ok=True, mode=0o700)
     row = dict(time=int(time.time()), trial=ticket, event=event, **details)
-    with AUDIT.open("a", encoding="utf-8") as stream:
+    with path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(row) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
     print(f"Trial {ticket} · {event}", flush=True)
 
 
-def send(ticket, action, scope):
+def send(ticket, action, scope, *, challenge=False):
     """Fixed local Docker socket, service, unprivileged user and FIFO only."""
-    if type(ticket) is not int or not 0 < ticket < 2**48 or action not in ACTIONS or scope not in CHANNELS:
+    actions = (*ACTIONS, "begin") if challenge else ACTIONS
+    if type(ticket) is not int or not 0 < ticket < 2**48 or action not in actions or scope not in CHANNELS:
         raise Refused("Invalid exercise command")
-    cmd = ["docker", "--host=unix:///var/run/docker.sock", "compose", "-f",
-           str(ROOT / "cloud-lab/compose.yaml"), "exec", "-T", "--user", "65534:65534",
-           "core", "timeout", "2", "sh", "-c",
-           'test -p "$1" && printf "%s %s\\n" "$2" "$3" > "$1"',
-           "repair", CHANNELS[scope], action, str(ticket)]
+    cmd = ["docker", "--host=unix:///var/run/docker.sock", "compose"]
+    if challenge:
+        cmd.extend(["-p", "corescope-trial-" + scope])
+    cmd.extend(["-f", str(ROOT / "cloud-lab/compose.yaml"), "exec", "-T", "--user",
+                "65534:65534", "core", "timeout", "2", "sh", "-c"])
+    if challenge:
+        # Keep the pipe open and pace short chunks into the emulated serial
+        # receiver. The guest validates the complete, newline-delimited frame.
+        digits = str(ticket)
+        cmd.extend(['test -p "$1" && { printf "%s " "$2"; shift 2; '
+                    'for chunk do sleep 0.08; printf "%s" "$chunk"; done; printf "\\n"; } > "$1"',
+                    "trial", CHANNELS[scope], action, *(digits[i:i+5] for i in range(0, len(digits), 5))])
+    else:
+        cmd.extend(['test -p "$1" && printf "%s %s\\n" "$2" "$3" > "$1"',
+                    "repair", CHANNELS[scope], action, str(ticket)])
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DOCKER_", "COMPOSE_"))}
     try:
         subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env,
@@ -73,18 +85,19 @@ def current(url, ticket, scope):
     return snapshot
 
 
-def await_stage(url, ticket, scope, expected):
+def await_stage(url, ticket, scope, expected, journal=None):
+    journal = journal or audit
     deadline = time.monotonic() + 16
     while time.monotonic() < deadline:
         snapshot = current(url, ticket, scope)
         if snapshot.trial.stage == expected:
-            audit(ticket, expected, guest_time=snapshot.trial.changed)
+            journal(ticket, expected, guest_time=snapshot.trial.changed)
             return snapshot
         if snapshot.trial.stage not in ("pending", "verifying"):
-            audit(ticket, snapshot.trial.stage, guest_time=snapshot.trial.changed)
+            journal(ticket, snapshot.trial.stage, guest_time=snapshot.trial.changed)
             raise Refused("Guest reports " + snapshot.trial.stage)
         time.sleep(1)
-    audit(ticket, "unconfirmed", expected=expected)
+    journal(ticket, "unconfirmed", expected=expected)
     raise Refused(f"Guest did not confirm {expected}")
 
 
@@ -107,7 +120,8 @@ def advanced(snapshot, previous):
             and all(snapshot.stamps[k] > previous.stamps[k] for k in REQUIRED))
 
 
-def verify(url, ticket, scope, started, policy=None):
+def verify(url, ticket, scope, started, policy=None, journal=None):
+    journal = journal or audit
     deadline = time.monotonic() + (25 if scope == "n4" else 22)
     previous = None
     while time.monotonic() < deadline:
@@ -138,7 +152,7 @@ def verify(url, ticket, scope, started, policy=None):
                     time.sleep(1)
                     continue
                 if previous is None or advanced(snapshot, previous):
-                    audit(ticket, "verification_pass", stamps={k: snapshot.stamps[k] for k in REQUIRED})
+                    journal(ticket, "verification_pass", stamps={k: snapshot.stamps[k] for k in REQUIRED})
                     if previous is not None:
                         return
                     previous = snapshot
@@ -183,13 +197,16 @@ def verify_session(url, ticket):
 
 
 def execute(url, ticket, reject=False, scope="n6", *, policy=None):
+    channel = policy.channel if policy else None
+    dispatch = channel.send if channel else send
+    journal = channel.audit if channel else audit
     snapshot = current(url, ticket, scope)
     if snapshot.trial.stage != "pending":
         raise Refused("This exercise no longer accepts a decision")
     if reject:
-        audit(ticket, "reject_requested", scope=scope)
-        send(ticket, "reject", scope)
-        await_stage(url, ticket, scope, "rejected")
+        journal(ticket, "reject_requested", scope=scope)
+        dispatch(ticket, "reject", scope)
+        await_stage(url, ticket, scope, "rejected", journal)
         return
     if not eligible(snapshot, time.time(), scope):
         raise Refused("Preflight failed or approval window closed")
@@ -197,34 +214,34 @@ def execute(url, ticket, reject=False, scope="n6", *, policy=None):
         policy.claim(snapshot)
     source = {"policy": policy.id} if policy else {}
     if scope == "n4":
-        audit(ticket, "approved", scope=scope, **source, validate=snapshot.trial.validate, before={"pfcp_addresses": "isolated"},
+        journal(ticket, "approved", scope=scope, **source, validate=snapshot.trial.validate, before={"pfcp_addresses": "isolated"},
               after={"pfcp_addresses": "restored"}, peer_loss={k: snapshot.stamps[k] for k in PEERS})
     else:
-        audit(ticket, "approved", scope=scope, **source, before={"icmp_echo_ignore_all": 1},
+        journal(ticket, "approved", scope=scope, **source, before={"icmp_echo_ignore_all": 1},
               after={"icmp_echo_ignore_all": 0}, failed_probe=snapshot.stamps["n6_success"])
     if policy:
         policy.check()
     try:
-        send(ticket, "apply", scope)
+        dispatch(ticket, "apply", scope)
         if policy:
             policy.record("verifying")
-        verify(url, ticket, scope, time.time(), policy)
+        verify(url, ticket, scope, time.time(), policy, journal)
         if policy:
             policy.record("committing")
             policy.check()
-        audit(ticket, "commit_requested")
+        journal(ticket, "commit_requested")
         if policy:
             policy.check()
     except (Refused, TelemetryError, OSError, KeyboardInterrupt) as exc:
-        send(ticket, "rollback", scope)
-        audit(ticket, "rollback_requested")
-        await_stage(url, ticket, scope, "rolled_back")
+        dispatch(ticket, "rollback", scope)
+        journal(ticket, "rollback_requested")
+        await_stage(url, ticket, scope, "rolled_back", journal)
         if policy:
             policy.failure(exc, "verification")
             policy.record("rolled_back")
         raise
-    send(ticket, "commit", scope)
-    confirmed = await_stage(url, ticket, scope, "committed")
+    dispatch(ticket, "commit", scope)
+    confirmed = await_stage(url, ticket, scope, "committed", journal)
     if snapshot.trial.validate:
         verify_session(url, ticket)
     return confirmed

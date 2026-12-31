@@ -50,6 +50,8 @@ def evidence_matches(url, sample, scope):
 class Approval:
     """Never restore a grant from disk. Only this foreground process can use it."""
 
+    channel = None
+
     def __init__(self, url, scope, window):
         self.url = url
         self.scope = scope
@@ -99,12 +101,16 @@ class Approval:
         return (t and t.id == self.trial.id and t.changed == self.trial.changed
                 and t.scope == self.scope and t.stage == "pending" and not t.validate)
 
+    def poll(self):
+        return repair.poll(self.url, cloud_lab=True)
+
     def wait(self):
-        self.record("armed")
+        if self.stage != "armed":
+            self.record("armed")
         while True:
             self.check()
             try:
-                sample = repair.poll(self.url, cloud_lab=True)
+                sample = self.poll()
             except TelemetryError:
                 if self.trial:
                     raise

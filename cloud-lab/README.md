@@ -127,6 +127,12 @@ The UE echo checks the data path independently. Other agent modes retain
 their original Open5GS counter queries. See the [agent runbooks](../core_agent/README.md#how-to-interpret-an-incident)
 and [Open5GS troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/).
 
+## Isolated recovery trials
+
+To keep the ordinary guest running while testing a separate guest, follow
+the [N4 and N6 trial guide](TRIALS.md). It covers forecast capture,
+single-use approval, independent UE HTTP checks and disposal of trial data.
+
 ## Optional recovery drill
 
 This short drill restores replies automatically. To test operator approval,

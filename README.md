@@ -119,6 +119,12 @@ traffic, a missed prediction and two recovery checks. Ask the copilot
 “Review UPF outcomes” or inspect the saved results with
 `python3 -m core_agent.function_validation --json`.
 
+Use **Validation → [Recovery trials](http://127.0.0.1:3100/#trials)**
+to review the forecast, diagnosis and recovery evidence for each isolated
+N4 or N6 test. The [trial guide](cloud-lab/TRIALS.md) explains how to
+prepare a second guest, authorize a single exercise and verify private
+HTTP responses from the UE after repair.
+
 Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
 to examine synthetic faults, compare predictions with monitor events and
 review recovery evidence. Run `python3 -m core_agent.simulation --rounds 6`

@@ -89,6 +89,9 @@ publish() {
     if [ -f /run/repair.prom ]; then
         cat /run/repair.prom >> /probe/tmp
     fi
+    if [ -f /run/challenge.prom ]; then
+        cat /run/challenge.prom >> /probe/tmp
+    fi
     mv /probe/tmp /probe/metrics
 }
 
@@ -138,6 +141,9 @@ until /sbin/ip -n ue -4 addr show dev uesimtun0 2>/dev/null | grep -q 'inet '; d
     sleep 2
 done
 # The only data destination is the isolated N6 peer. No UE default route exists.
+if [ "$CHALLENGE" != 0 ]; then
+    sh /trial-probe.sh &
+fi
 previous=unknown
 passes=0
 while true; do

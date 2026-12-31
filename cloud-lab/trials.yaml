@@ -1,0 +1,14 @@
+# Overlay only for a separate, disposable recovery trial project.
+services:
+  mongo:
+    restart: "no"
+  prometheus:
+    restart: "no"
+  core:
+    restart: "no"
+    environment:
+      LAB_CHALLENGE: ${LAB_CHALLENGE:?Choose n4 or n6}
+      LAB_N4_DRILL: "0"
+      LAB_N6_DRILL: "0"
+    volumes:
+      - ./trial-probe.sh:/lab/trial-probe.sh:ro

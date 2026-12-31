@@ -11,7 +11,7 @@ from pathlib import Path
 from random import Random
 from urllib.parse import parse_qs, urlsplit
 
-from . import drills, function_audit, function_models, function_study, risk, validation_demo
+from . import drills, function_audit, function_models, function_study, risk, trial_results, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .function_validation import Observer
@@ -34,6 +34,7 @@ ASSETS = {
     "/maintenance.js": ("maintenance.js", "text/javascript"),
     "/validation.js": ("validation.js", "text/javascript"),
     "/risk.js": ("risk.js", "text/javascript"),
+    "/trials.js": ("trials.js", "text/javascript"),
     "/outcomes.js": ("outcomes.js", "text/javascript"),
     "/functions.js": ("functions.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
@@ -273,6 +274,8 @@ class Live:
         stamp = time.time()
         frame = self.history.observe(snapshot, stamp)
         if self.validation:
+            if self.history.audit:
+                frame["trials"] = trial_results.read(self.history.audit.parent / "trials", stamp)
             frame["validation"] = self.validation.update(self.history.report, snapshot, stamp)
             watch = self.service_watch.update(snapshot, stamp)
             observed = self.outcomes.update(self.history.report, snapshot, stamp, watch)

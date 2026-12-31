@@ -10,6 +10,13 @@ drill=${LAB_N6_DRILL:-0}
 n4=${LAB_N4_DRILL:-0}
 validate=0
 n4_probes=12
+challenge=${LAB_CHALLENGE:-0}
+case "$challenge:$drill:$n4" in
+    0:*) ;;
+    n4:0:0) n4=repair ;;
+    n6:0:0) drill=repair ;;
+    *) echo "Choose one isolated trial" >&2; exit 1 ;;
+esac
 if [ "$n4" = warmup ] && [ "$drill" = 0 ]; then
     # Let the previous guest age out of the two-minute restart check.
     n4=repair
@@ -34,11 +41,13 @@ esac
 # Append only this lab's generated UE profile in volatile storage.
 test -s /profile/ue.yaml
 cp /profile/ue.yaml /lab/gnb.yaml /lab/events.sh /lab/repair.sh /lab/n4.sh .
+if [ "$challenge" != 0 ]; then cp /lab/trial-probe.sh .; fi
 cp /lab/init.sh init
 chmod 700 init
 cp /guest.cpio /tmp/boot.cpio
 {
     printf '%s\n' init ue.yaml gnb.yaml events.sh repair.sh n4.sh
+    if [ "$challenge" != 0 ]; then echo trial-probe.sh; fi
     if [ "$validate" = 1 ]; then printf '%s\n' nr-cli session-check.sh; fi
 } | cpio -o -H newc >> /tmp/boot.cpio
 
@@ -47,6 +56,6 @@ exec qemu-system-x86_64 \
     -machine pc,accel=tcg -cpu max -smp 2 -m 1536 \
     -nodefaults -no-reboot -display none -serial stdio "$@" \
     -kernel /kernel -initrd /tmp/boot.cpio \
-    -append "console=ttyS0 quiet panic=1 DB_ADDR=$db N6_DRILL=$drill N4_DRILL=$n4 N4_PROBES=$n4_probes LAB_TRIAL=$trial VALIDATE_PDU=$validate" \
+    -append "console=ttyS0 quiet panic=1 DB_ADDR=$db N6_DRILL=$drill N4_DRILL=$n4 N4_PROBES=$n4_probes LAB_TRIAL=$trial VALIDATE_PDU=$validate CHALLENGE=$challenge" \
     -netdev user,id=mgmt,hostfwd=tcp::9091-:9091,hostfwd=tcp::9092-:9092,hostfwd=tcp::9093-:9093,hostfwd=tcp::9094-:9094,hostfwd=tcp::9095-:9095 \
     -device virtio-net-pci,netdev=mgmt
