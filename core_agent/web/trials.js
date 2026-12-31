@@ -4,7 +4,7 @@ const stages={
   baseline:"Checking baseline",armed:"Waiting for fault",observing:"Investigating",
   applying:"Applying",verifying:"Verifying",committing:"Committing",confirming:"Checking service",
   verified:"Verified",blocked:"Blocked",expired:"Expired",cancelled:"Cancelled",rolled_back:"Rolled back",
-  unconfirmed:"Commit uncertain",unverified:"Service unverified",unavailable:"Unreadable",interrupted:"Interrupted"
+  unconfirmed:"Unconfirmed",unverified:"Service unverified",unavailable:"Unreadable",interrupted:"Interrupted"
 }
 const reasons={
   baseline:"The guest lacked a clean baseline or a complete forecast.",
@@ -54,10 +54,86 @@ function card(scope,r,icon,opened){
   </section>`
 }
 
+const seriesLabels={
+  provisioning:"Preparing guest",baseline:"Collecting baseline",testing:"Running checks",cleanup:"Cleaning up",
+  complete:"Series complete",cancelled:"Series cancelled",stopped:"Series stopped",interrupted:"Updates stopped"
+}
+
+function seriesHeader(series,icon){
+  const status=series?.stage
+  const issue=["cancelled","stopped","interrupted","unavailable"].includes(status)
+  let heading="Isolated Open5GS guests",detail="Each trial uses a fresh guest. Results stay outside live learning."
+  if(series?.plan){
+    const path=series.plan[series.step-1].toUpperCase()
+    heading=seriesLabels[status]+" · "+series.verified+" of "+series.plan.length+" verified"
+    const progress=status==="complete"?date(series.updated)+" · "+stamp(series.updated):
+      "Step "+series.step+" of "+series.plan.length+" · "+path
+    detail=progress+" · "+(issue?"Inspect the guest and local record before restarting.":"Isolated Open5GS guests")
+  }else if(issue){
+    heading="Series progress unavailable"
+    detail="Check the controller journal before another trial."
+  }
+  return `<section class="panel fv-path trial-intro ${issue?"stall":""}">
+    <span class="square purple">${icon("flask",20)}</span><div><h2>${heading}</h2><p>${detail}</p></div>
+    ${series?.plan?`<ol class="series-steps" aria-label="Series order">${series.plan.map((scope,i)=>{
+      const done=i<series.verified,active=i===series.step-1 && !done
+      return `<li class="${done?"done":active?"active":""}" ${active?'aria-current="step"':""}>
+        ${done?icon("done",14):i+1} ${scope.toUpperCase()}</li>`
+    }).join("")}</ol>`:""}
+    <span class="tag">Read only</span></section>`
+}
+
+const seconds=n=>n==null?"—":n+" s"
+
+function reliability(path,scope,open){
+  if(!path || path.unavailable || !path.attempts){
+    return `<div class="recovery-empty"><b>${scope.toUpperCase()}</b> · ${path?.unavailable?
+      "History unavailable. Inspect the local record before repeating.":"No completed trials yet."}</div>`
+  }
+  const lesson=path.lesson
+  const count=path.injected?`${path.verified} / ${path.injected}`:"—"
+  const pending=path.hold?"Verify a standalone trial before repeating this path.":""
+  const info=Object.entries(path.counts).filter(([stage])=>stage!=="verified").map(([stage,n])=>n+" "+stages[stage].toLowerCase())
+  if(path.excluded)info.push(path.excluded+" excluded")
+  const summary=info.length?info.join(" · "):"All injections verified"
+  return `<details class="recovery-history" data-scope="history-${scope}" ${open?"open":""}>
+    <summary>
+      <div class="recovery-path"><strong>${scope.toUpperCase()} · ${names[scope]}</strong>
+        <small>${summary}</small></div>
+      <div><small>Verified</small><strong>${count}</strong></div>
+      <div><small>Median</small><strong>${seconds(path.median_seconds)}</strong></div>
+      <div><small>Slowest</small><strong>${seconds(path.slowest_seconds)}</strong></div>
+      <div><small>Streak</small><strong>${path.streak}</strong></div>
+      <span class="history-link">History</span>
+    </summary>
+    ${lesson?`<div class="recovery-lesson">
+      <strong>Last issue · ${stages[lesson.stage]} · ${date(lesson.updated)}</strong>
+      <p>${lesson.advice}</p><p>${lesson.occurrences} matching ${lesson.occurrences===1?"outcome":"outcomes"} · ${path.streak} verified since</p>
+    </div>`:""}
+    <ol aria-label="${scope.toUpperCase()} history, newest first">${path.timeline.map(row=>`
+      <li><time>${date(row.at)} · ${stamp(row.at)}</time><span class="${row.stage==="verified"?"passed":"issue"}">${stages[row.stage]}</span>
+      <b>${row.injected?seconds(row.seconds):"Excluded"}</b>
+      ${row.reason?`<p>${reasons[row.reason]}</p>`:""}</li>`).join("")}
+    </ol>
+  </details>${pending?`<p class="recovery-hold">${scope.toUpperCase()} series on hold. ${pending}</p>`:""}`
+}
+
+function historyPanel(history,opened){
+  if(!history)return ""
+  return `<section class="panel recovery-panel">
+    <h2>Recovery reliability</h2>
+    <p>Up to ${history.limit} completed attempts per path. Counts use confirmed injections. Times cover verified recoveries from injection to the final check.</p>
+    ${["n4","n6"].map(scope=>reliability(history.paths[scope],scope,opened.includes("history-"+scope))).join("")}
+  </section>`
+}
+
+
 export function renderTrials(panel,data,live,offline,icon){
   const trials=data.trials
   const stale=offline || Date.now()/1000-data.time>30 || data.time>Date.now()/1000+5
-  if(!live || stale || !trials || !Object.keys(trials).length){
+  const history=data.resilience
+  const hasHistory=history && (history.series || Object.values(history.paths).some(p=>p.attempts || p.unavailable))
+  if(!live || stale || !trials || (!Object.keys(trials).length && !hasHistory)){
     const msg=!live?"Switch to Live Prometheus for saved lab results.":stale?"Waiting for a current dashboard poll.":
       "This read-only view shows trials from the local controller. Start a separate N4 or N6 test guest to collect evidence."
     panel.innerHTML=`<section class="panel risk-empty"><h2>Waiting for trial evidence</h2><p>${msg}</p></section>`
@@ -65,12 +141,10 @@ export function renderTrials(panel,data,live,offline,icon){
   }
   const opened=[...panel.querySelectorAll("details[open]")].map(e=>e.dataset.scope)
   const focus=panel.contains(document.activeElement)?document.activeElement:null
-  panel.innerHTML=`<div class="panel fv-path trial-intro">
-      <span class="square purple">${icon("flask",20)}</span><div><h2>Isolated Open5GS guests</h2>
-      <p>Latest attempt for each path. Times start at fault injection. These exercises stay outside live learning.</p></div>
-      <span class="tag">Read only</span></div>
+  panel.innerHTML=seriesHeader(history?.series,icon)+historyPanel(history,opened)+`
+    <h2 class="trial-latest">Latest attempt by path</h2>
     <div class="trial-grid">${["n4","n6"].map(s=>card(s,trials[s],icon,opened.includes(s))).join("")}</div>
-    <p class="trial-note">Each guest uses a simulated UE and a private data host. Verification requires two fresh HTTP responses through the existing tunnel, plus a later passing echo and packet movement in both directions. A forced fault does not establish live prediction accuracy.</p>`
+    <p class="trial-note">Each guest uses a simulated UE and a private data host. Verification requires two fresh HTTP responses through the existing tunnel, plus a later passing echo and packet movement in both directions. These exercises stay outside live learning. A forced fault does not establish live prediction accuracy.</p>`
   if(focus){
     const match=focus.tagName==="SUMMARY"?panel.querySelector('details[data-scope="'+focus.parentElement?.dataset.scope+'"] summary'):
       [...panel.querySelectorAll("button")].find(b=>b.dataset.id===focus.dataset.id)

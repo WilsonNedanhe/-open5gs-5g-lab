@@ -116,7 +116,7 @@ export function createCopilot({el,icon,when,age}){
       container.append(list)
     }
     const links=node("div","refs")
-    if(answer.intent==="trials"){
+    if(answer.intent==="trials" || answer.intent==="resilience"){
       const link=node("a","","Review recovery trials")
       link.href="#trials"
       link.append(symbol("right",14))

@@ -11,7 +11,7 @@ from pathlib import Path
 from random import Random
 from urllib.parse import parse_qs, urlsplit
 
-from . import drills, function_audit, function_models, function_study, risk, trial_results, validation_demo
+from . import drills, function_audit, function_models, function_study, risk, trial_history, trial_results, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .function_validation import Observer
@@ -275,7 +275,9 @@ class Live:
         frame = self.history.observe(snapshot, stamp)
         if self.validation:
             if self.history.audit:
-                frame["trials"] = trial_results.read(self.history.audit.parent / "trials", stamp)
+                directory = self.history.audit.parent / "trials"
+                frame["trials"] = trial_results.read(directory, stamp)
+                frame["resilience"] = trial_history.report(directory, stamp, frame["trials"])
             frame["validation"] = self.validation.update(self.history.report, snapshot, stamp)
             watch = self.service_watch.update(snapshot, stamp)
             observed = self.outcomes.update(self.history.report, snapshot, stamp, watch)

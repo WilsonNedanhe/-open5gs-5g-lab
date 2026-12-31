@@ -909,7 +909,7 @@ main:has(#outcomes:not([hidden])) #service-notice,.synthetic #service-notice{dis
 /* Latest isolated N4 and N6 trial results */
 .trial-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space)}
 .trial-card{padding:22px 24px;min-width:0}
-.trial-card .section-title{flex-wrap:wrap;gap:10px;margin:0}
+.trial-card .section-title{flex-wrap:wrap;gap:10px;margin:0 0 12px;padding:0}
 .trial-card .trial-date{font-size:12px;margin-top:6px}
 .trial-card .trial-good{background:#e4f8f1;color:#146a52}
 .trial-card h3{font-size:14px;letter-spacing:-.2px;margin:20px 0 7px}
@@ -941,4 +941,47 @@ main:has(#outcomes:not([hidden])) #service-notice,.synthetic #service-notice{dis
   .trial-times strong{font-size:20px}
   .trial-forecast{padding:14px}
   .trial-scores{gap:6px}
+}
+
+/* Reliability across isolated recovery trials */
+.series-steps,.recovery-history ol{list-style:none;padding:0;margin:0}
+.series-steps,.series-steps li{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.series-steps li{margin:0;padding:7px 10px;font-size:12px;font-weight:580;background:#f4f6fb;color:#5e6983;border-radius:7px}
+.series-steps .active{background:#eeeaff;color:#5432dc}
+.series-steps .done{background:#e4f8f1;color:#146a52}
+.recovery-panel{padding:20px 24px 4px}
+.recovery-panel>p{margin:4px 0 14px;font-size:13px}
+.recovery-history{border-top:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
+.recovery-history summary{display:grid;align-items:center;grid-template-columns:minmax(200px,2.4fr) repeat(4,minmax(0,1fr)) auto;gap:14px;list-style:none;cursor:pointer;padding:13px 0}
+.recovery-history summary::-webkit-details-marker{display:none}
+.recovery-history summary:focus-visible{outline:2px solid #9278ff;outline-offset:-2px}
+.recovery-history summary:hover .history-link{text-decoration:underline}
+.recovery-history summary strong{display:block;font-size:17px;letter-spacing:-.45px;font-weight:630;margin-top:3px}
+.recovery-history .recovery-path strong{font-size:14px;margin:0 0 4px;letter-spacing:-.2px}
+.recovery-history small{font-size:12px;color:var(--muted)}
+.history-link{display:flex;align-items:center;gap:9px;font-weight:560;color:var(--purple);padding-right:5px}
+.history-link:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.recovery-history[open] .history-link:after{transform:translateY(2px) rotate(225deg)}
+.recovery-lesson{padding:13px 16px;border-radius:10px;background:#f6f5ff;margin:2px 0 8px}
+.recovery-lesson p,.recovery-history li p{font-size:12px;margin-top:4px}
+.recovery-history ol{padding-bottom:12px}
+.recovery-history li{display:grid;grid-template-columns:2fr 1fr minmax(72px,1fr);gap:2px 8px;align-items:center;padding:9px 0}
+.recovery-history li+li{margin:0;border-top:1px solid var(--line)}
+.recovery-history li p{grid-column:1/-1}
+.recovery-history li b{text-align:right;font-weight:560}
+.recovery-history .passed{color:#146a52}
+.recovery-history .issue,.recovery-hold{color:#935300}
+.recovery-empty{padding:14px 0;border-top:1px solid var(--line);font-size:13px}
+.trial-latest{margin:24px 0 12px}
+@media(max-width:765px){
+  .recovery-panel{padding:15px 16px 3px}
+  .recovery-history summary{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 4px}
+  .recovery-path{grid-column:1/4}
+  .history-link{grid-row:1;grid-column:4;justify-self:end;font-size:12px}
+  .recovery-history summary strong{font-size:15px}
+  .recovery-history li{font-size:12px;grid-template-columns:1fr auto}
+  .recovery-history li time{grid-column:1/-1;color:var(--muted)}
+  .recovery-history small{font-size:11px}
+  .recovery-panel>p{font-size:12px}
+  .recovery-history .recovery-path strong{font-size:13px}
 }

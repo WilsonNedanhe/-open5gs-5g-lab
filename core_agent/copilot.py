@@ -91,12 +91,15 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
-    if re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?)\b", text):
+    reliability = re.search(r"\b(resilience|repeatability|trial (?:series|history|reliability)|"
+                            r"recovery (?:series|reliability)|repair reliability|(?:n4|n6) reliability)\b", text)
+    if reliability or re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?)\b", text):
         if re.search(r"\b(inject|launch|trigger|cause)\b", text):
             return "action", "core", "rules"
         scopes = set(re.findall(r"\b(n4|n6)\b", text))
         by_scope = {"n4": "association", "n6": "reachability"}
-        return "trials", by_scope[next(iter(scopes))] if len(scopes) == 1 else "core", "rules"
+        intent = "resilience" if reliability else "trials"
+        return intent, by_scope[next(iter(scopes))] if len(scopes) == 1 else "core", "rules"
     named = set(re.findall(r"\b(amf|smf|upf|pcf)\b", text))
     if (re.search(r"\b(return stall|n3 stall|fast detection|(?:abrupt|sudden) (?:n3|upf|faults?))\b", text)
             or (named or re.search(r"\b(functions?|nfs?)\b", text)) and
@@ -194,6 +197,43 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "resilience":
+        history = data.get("resilience")
+        if not live or stale or not history:
+            return reply("No current reliability report", "Use the live dashboard with local trial history.", refs=())
+        series = history["series"]
+        if series and topic == "core":
+            fact("Latest series", series["stage"] if "plan" not in series else
+                 f'{series["stage"].capitalize()} · {series["verified"]} of {len(series["plan"])} verified',
+                 series.get("updated"))
+        for scope, guide in (("n4", "association"), ("n6", "reachability")):
+            if topic not in (guide, "core"):
+                continue
+            path = history["paths"][scope]
+            name = scope.upper()
+            if path.get("unavailable"):
+                fact(name, "History unreadable. Inspect local records before repeating.")
+                continue
+            if not path["attempts"]:
+                continue
+            fact(name + " recovery", f'{path["verified"]} of {path["injected"]} confirmed injections verified'
+                 if path["injected"] else "No confirmed injections")
+            if path["excluded"]:
+                fact(name + " excluded", f'{path["excluded"]} attempts without a confirmed injection')
+            if path["verified"]:
+                fact(name + " verified times", f'Median {path["median_seconds"]:g} s · slowest {path["slowest_seconds"]} s')
+            lesson = path["lesson"]
+            if lesson:
+                outcome = lesson["stage"].replace("_", " ")
+                fact(name + " last issue", f'{outcome.capitalize()} · {lesson["occurrences"]} matching. '
+                     + lesson["advice"], lesson["updated"])
+                fact(name + " follow-up", "Series paused. Verify a standalone trial on this path first."
+                     if path["hold"] else f'{path["streak"]} verified since this issue.')
+        return reply("Recovery reliability",
+                     "Counts cover saved isolated trials. Only verified recoveries contribute timings."
+                     if facts else "No completed trials for this scope.",
+                     "Guest timer cleanup never counts as an agent repair.",
+                     prompts=["Review N4 trial", "Review N6 trial"])
     if intent == "trials":
         trials = data.get("trials")
         if not live or stale or not trials:
@@ -216,7 +256,7 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
                      "These tests use separate Open5GS guests. Forced faults are excluded from live learning."
                      if facts else "No recorded exercise for this scope.",
                      "N4 checks PFCP association. N6 checks private echo. Neither proves public Internet access.",
-                     prompts=["Review N4 trial", "Review N6 trial"])
+                     prompts=["Review N4 trial", "Review N6 trial", "Recovery reliability"])
     if intent == "validation":
         result = data.get("validation")
         if not result or stale or (live and not 0 <= now - result["last"] <= 30):

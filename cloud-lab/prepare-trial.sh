@@ -21,7 +21,11 @@ trial_compose() {
 # Do not recreate an existing test guest or adopt its subscriber volumes.
 existing=$(local_docker ps -aq --filter "label=com.docker.compose.project=$project")
 volumes=$(local_docker volume ls -q --filter "label=com.docker.compose.project=$project")
-if [ -n "$existing$volumes" ]; then
+networks=$(local_docker network ls -q --filter "label=com.docker.compose.project=$project")
+# Also refuse unlabelled resources with names Compose would otherwise reuse.
+named_volumes=$(local_docker volume ls -q --filter "name=^${project}_")
+named_networks=$(local_docker network ls -q --filter "name=^${project}_")
+if [ -n "$existing$volumes$networks$named_volumes$named_networks" ]; then
     echo "The $project project already exists. Inspect it before starting a fresh trial." >&2
     exit 1
 fi
@@ -38,4 +42,6 @@ trial_compose up -d --wait --no-build --pull never mongo
 trial_compose run --rm --no-deps -T --pull never seed
 trial_compose up -d --no-deps --no-build --pull never core prometheus
 echo "Collecting seven complete minute readings. No fault has been requested."
+# The foreground series controller performs its own cancellable readiness wait.
+if [ -n "${LAB_TRIAL_OWNER:-}" ]; then exit 0; fi
 exec python3 -m core_agent.trials --check "$LAB_CHALLENGE" --wait 900

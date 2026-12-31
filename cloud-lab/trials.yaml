@@ -1,10 +1,14 @@
 # Overlay only for a separate, disposable recovery trial project.
 services:
   mongo:
+    labels: &owner
+      org.corescope.trial: ${LAB_TRIAL_OWNER:-manual}
     restart: "no"
   prometheus:
+    labels: *owner
     restart: "no"
   core:
+    labels: *owner
     restart: "no"
     environment:
       LAB_CHALLENGE: ${LAB_CHALLENGE:?Choose n4 or n6}
@@ -12,3 +16,13 @@ services:
       LAB_N6_DRILL: "0"
     volumes:
       - ./trial-probe.sh:/lab/trial-probe.sh:ro
+volumes:
+  subscribers:
+    labels: *owner
+  profile:
+    labels: *owner
+networks:
+  lab:
+    labels: *owner
+  monitor:
+    labels: *owner

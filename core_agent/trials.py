@@ -7,7 +7,7 @@ from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from . import autonomy, function_models, ranges, repair, risk, trial_results
+from . import autonomy, function_models, ranges, repair, risk, trial_history, trial_results
 from .labcheck import REQUIRED
 from .memory import DEFAULT_DIR
 from .monitor import Monitor
@@ -157,13 +157,26 @@ class TrialApproval(autonomy.Approval):
         return (sample.trial.id == self.ticket and sample.trial.scope == self.scope
                 and sample.trial.stage == "pending" and v.get("registered") == v.get("sessions") == 1)
 
-    def wait(self):
-        self.reason = "baseline"
+    def run(self):
+        # Rotate outside the approval failure handler so an unreadable file is never replaced.
         # Keep the preceding attempt visible when a fresh guest supersedes it.
         last = trial_results.read(self.directory, self.issued).get(self.scope)
+        try:
+            history = trial_history.records(self.directory, self.scope, self.issued, last)
+        except trial_history.ERRORS as exc:
+            raise Refused("Inspect the unreadable trial history before starting") from exc
+        if ((last and last["stage"] not in trial_history.CLOSED)
+                or (history and history[-1]["updated"] >= self.issued)):
+            raise Refused("Check the preceding controller and guest before starting")
+        if history:
+            save(self.directory / f"{self.scope}-history.json", history)
         if last and last.get("injected"):
             save(self.directory / f"{self.scope}-previous.json",
                  dict(stage=last["stage"], issued=last["issued"], updated=last["updated"]))
+        super().run()
+
+    def wait(self):
+        self.reason = "baseline"
         self.publish()
         first, previous = baseline(self.scope)
         self.ticket = first["id"]
@@ -229,10 +242,12 @@ class TrialApproval(autonomy.Approval):
         raise Refused("Missing HTTP confirmations or fresh bidirectional packet evidence")
 
 
-def preflight(scope, wait):
+def preflight(scope, wait, *, progress=None):
     """Waiting is read-only. No grant or controller lock is acquired."""
     deadline = time.monotonic() + wait
     while True:
+        if progress:
+            progress()
         try:
             proof, _ = baseline(scope)
             return forecast(scope, proof["baseline_seconds"])

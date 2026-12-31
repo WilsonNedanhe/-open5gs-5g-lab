@@ -125,6 +125,11 @@ N4 or N6 test. The [trial guide](cloud-lab/TRIALS.md) explains how to
 prepare a second guest, authorize a single exercise and verify private
 HTTP responses from the UE after repair.
 
+For repeat testing, [authorize a local series](cloud-lab/TRIALS.md#repeat-recovery-trials)
+on fresh guests. Review verified recoveries, uncertain outcomes, rollbacks
+and timing by path with `python3 -m core_agent.resilience` or ask the
+copilot “Review N4 recovery reliability”.
+
 Open **Forecasts → [Simulation lab](http://127.0.0.1:3100/#simulations)**
 to examine synthetic faults, compare predictions with monitor events and
 review recovery evidence. Run `python3 -m core_agent.simulation --rounds 6`

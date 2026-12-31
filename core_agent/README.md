@@ -84,6 +84,7 @@ incident shown above the question field to ask about another event.
 | What is the fault risk? | Current heartbeat timeout reports, failed registrations, session setup delay, process load and the next checks |
 | Which function is at risk? | Separate 15-minute AMF, SMF, UPF and PCF scores |
 | Review N6 trial | Isolated trial result, diagnosis and post-commit evidence |
+| Review N4 recovery reliability | Verified share, median time, most recent issue and follow-up |
 | Review UPF outcomes | Recent prediction errors, shadow learning and the rapid N3 check |
 | What is the UPF risk? | N3 forecast, possible causes, Open5GS checks and agreement on a separate simulation set |
 | How many false alarms? | Current and shadow warning scores, excluded observations and the current calibration decision |
@@ -555,6 +556,26 @@ authorization, withdrawal and cleanup. The browser and copilot can only
 read these results. The local dashboard publishes sanitized summaries in
 `/api/live` under `trials`. Active attempts older than 30 seconds without a
 controller update are shown as interrupted.
+
+### Recovery reliability
+
+On the same page, expand **History** for N4 or N6. Each path shows the
+last 32 completed controller attempts, the number of confirmed injections,
+the number fully verified, median and slowest verified times, and the
+current verified streak. Unconfirmed outcomes remain visible even when
+the guest watchdog later restores service. Inspect the most recent issue
+and how many times that outcome and reason occurred together. The next
+check comes from fixed guidance for that failure. A failed attempt pauses
+repeated testing on that path until a fresh standalone trial verifies it.
+
+Use `python3 -m core_agent.resilience` for the read-only report or ask
+“Review N6 recovery reliability”. The local dashboard adds `resilience`
+to `/api/live` only under the same conditions as `trials`. It exposes the
+most recent series, path totals and sanitized outcomes. It omits guest
+identifiers, approval identifiers, resource labels and raw journals.
+Neither the copilot nor the web API can start, resume or withdraw a series.
+See [repeat recovery trials](../cloud-lab/TRIALS.md#repeat-recovery-trials)
+for the local command, scope limits and stop behavior.
 
 ## Prediction validation
 

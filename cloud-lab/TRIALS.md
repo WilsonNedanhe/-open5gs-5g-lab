@@ -6,7 +6,9 @@ test uses a separate Compose project, network, subscriber database, UE profile,
 Prometheus instance and controller journal. The radio and UE are simulated.
 The guest runs Open5GS. There is no public destination or host network change.
 
-Only a trusted operator on the Docker host can start a trial. The dashboard and
+Only a trusted operator on the Docker host can start a trial.
+For repeated testing, skip manual preparation and use the
+[series controller](#repeat-recovery-trials). The dashboard and
 copilot only read summaries. A forecast cannot authorize a fault or repair.
 
 ## Prepare one guest
@@ -133,3 +135,92 @@ esac
 ```
 
 This leaves the ordinary lab and the local trial reports intact.
+
+## Repeat recovery trials
+
+A local operator can authorize an ordered series of **two to four** fresh
+guests. Start with the cached ordinary lab images and free space for one
+additional lab. Leave the ordinary lab running. Do not manually prepare a
+guest first. The following command authorizes one N6 exercise followed by
+one N4 exercise, including their bounded repairs and cleanup of verified
+guests. Repeat a scope in the list to exercise the same path twice.
+
+```bash
+python3 -m core_agent.resilience --run n6 n4
+```
+
+Stay in the foreground. Allow roughly ten minutes per guest on a small
+host. The series reserves the local controller lock so other repairs
+cannot overlap. It has an overall budget of 20 minutes per listed guest.
+The controller checks both elapsed time and wall time before issuing new
+decisions. Post-commit observation and safe cleanup can finish later.
+
+1. Check the history of **every** requested path before creating a guest.
+   An unresolved controller attempt or unreadable evidence blocks that path.
+2. Start a fresh project using the same local socket, fixed port and
+   private test network as a single trial. The controller refuses existing
+   projects. It records a fresh ownership label on each guest's three
+   containers, two named volumes and two networks.
+3. Wait up to 900 seconds for the read-only preflight. Recheck ownership
+   and history. Only then create the guest's single-use 150-second approval.
+   The same fault evidence, service, HTTP and rollback requirements apply.
+4. Match the saved result to the current verified attempt. Recheck resource
+   ownership and remove only this disposable project and its volumes.
+   Start the next guest only after successful cleanup.
+
+### Stop or inspect
+
+Use a second local terminal to withdraw the **whole** series.
+
+```bash
+python3 -m core_agent.resilience --cancel
+```
+
+The controller checks withdrawal between setup operations and during the
+baseline wait and approval checks. A Docker operation already in progress
+can finish. Withdrawal cannot reverse a commit. The guest watchdog and
+rollback deadlines remain independent. If a decision is already committed,
+the controller can finish verification and cleanup before stopping.
+Closing the process never schedules a restart. Saved state cannot authorize
+a new action. Dashboard restarts do not resume a series.
+
+An interruption, failed preflight, unverified outcome or cleanup error
+stops the series. Inspect the saved result, local journals and guest state
+before [manual cleanup](#clean-up). If a trial ended without verification,
+correct the underlying problem and verify a fresh [single exercise](#authorize-and-verify-one-exercise)
+on that path before scheduling another series. An error during provisioning
+or readiness may leave a project without an injected fault. Inspect that
+project too. Never count cleanup alone as a repair.
+
+### Read the results
+
+```bash
+python3 -m core_agent.resilience
+```
+
+The command without arguments is read-only. The recovery trials page
+shows series progress and a **History** control for each path. Both use
+the same local records under `.corescope/trials/`. The newest snapshot and
+the per-path history files retain up to 32 completed attempts per path in
+the report. The next trial archives the preceding snapshot atomically.
+Only full records enter these counts. A short legacy “previous” note
+cannot establish verification.
+
+- **Verified share** counts fully verified outcomes out of completed
+  attempts with a recorded injection. Rollbacks, unconfirmed decisions and
+  post-commit verification failures stay in the denominator. Attempts with
+  no confirmed injection appear separately as excluded. Active trials
+  contribute nothing until they finish or become interrupted.
+- **Median and slowest** measure whole seconds from injection to the final
+  controller verification for successful attempts only. The median of an
+  even number of samples can end in half a second.
+- **Streak** counts consecutive verified attempts since the most recent
+  unsuccessful attempt within the window. The last issue includes the
+  number of matching outcomes and reasons, plus a suggested check.
+  The controller learns which path to hold from that history. It never
+  changes approval limits, repair actions or live model weights.
+
+These are observations of controlled exercises on a simulated UE and
+private host. Compare like workloads and software versions before using
+them as a benchmark. They do not estimate production availability,
+forecast recall or repair performance for other fault classes.
