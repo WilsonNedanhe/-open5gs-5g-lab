@@ -11,6 +11,7 @@ LIMIT = 32
 CLOSED = (*FINISHED, "interrupted")
 RUNNING = {"provisioning": 200, "baseline": 45, "testing": 245, "cleanup": 110}
 ADVICE = {
+    "configuration": "Review the guest configuration and verify every required UE profile before another trial.",
     "unconfirmed": "Compare the guest acknowledgements with the controller journal. Check serial delivery before retrying.",
     "access": "Check the new UE authentication, session and HTTP evidence, then verify release and original service.",
     "unverified": "Check both HTTP replies through the UE, then the later echo and the N3 packet counters.",

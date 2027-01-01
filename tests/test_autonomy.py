@@ -51,7 +51,8 @@ class PolicyTests(unittest.TestCase):
         self.clock.sleep.side_effect = lambda _: None
         self.send = Mock()
         self.collect = Mock(side_effect=checks)
-        for stub in [patch.object(repair, "AUDIT", self.folder / "repairs.jsonl"),
+        for stub in [patch.object(repair, "check_configuration"),
+                     patch.object(repair, "AUDIT", self.folder / "repairs.jsonl"),
                      patch.object(autonomy, "time", self.clock), patch.object(repair, "time", self.clock),
                      patch.object(repair, "send", self.send), patch.object(repair, "poll", self.poll),
                      patch.object(autonomy, "reader", return_value=self.collect), patch("builtins.print")]:

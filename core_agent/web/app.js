@@ -1,3 +1,4 @@
+import { renderConfiguration } from "./configuration.js"
 import { exampleDialog, renderTrials } from "./trials.js"
 import { renderOutcomes } from "./outcomes.js"
 import { renderValidation } from "./validation.js"
@@ -617,26 +618,27 @@ function notify(message) {
 }
 const simulations=createSimulations(el("simulations"),get,icon)
 function navigate() {
-  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",functions:"Function forecasts",validation:"Prediction validation",outcomes:"Function validation",trials:"Recovery trials",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
+  const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",functions:"Function forecasts",validation:"Prediction validation",outcomes:"Function validation",trials:"Recovery trials",configuration:"Configuration checks",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
   document.title=pages[current]+" · CoreScope"
   for(const name of Object.keys(pages)) el(name).hidden=name!==current
   const synthetic=current==="simulations"
-  const forecasting=["simulations","forecasts","risk","functions","validation","outcomes","trials"].includes(current)
+  const forecasting=["simulations","forecasts","risk","functions","validation","outcomes","trials","configuration"].includes(current)
   el("forecast-tabs").hidden=!forecasting
-  el("validation-tabs").hidden=!["validation","outcomes","trials"].includes(current)
+  el("validation-tabs").hidden=!["validation","outcomes","trials","configuration"].includes(current)
   el("monitor-actions").hidden=synthetic
   document.body.classList.toggle("synthetic",synthetic)
   simulations(synthetic)
   document.querySelectorAll("nav a,#forecast-tabs a,#validation-tabs a").forEach(a=>{
-    if(a.hash==="#"+current || (["outcomes","trials"].includes(current) && a.matches('#forecast-tabs [href="#validation"]')) || (forecasting && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
+    if(a.hash==="#"+current || (["outcomes","trials","configuration"].includes(current) && a.matches('#forecast-tabs [href="#validation"]')) || (forecasting && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
     else a.removeAttribute("aria-current")
   })
   window.scrollTo(0,0)
 }
 function maintenance(){
+  renderConfiguration(el("configuration"),data,live(),offline,config.configurationExamples,icon,sourceLinks)
   renderTrials(el("trials"),data,live(),offline,icon,sourceLinks)
   renderOutcomes({panel:el("outcomes"),notice:el("service-notice"),data,selected:selectedFunction,step,live:live(),offline,icon})
   renderFunctions({panel:el("functions"),data,selected:selectedFunction,step,live:live(),offline,icon})
@@ -755,6 +757,11 @@ document.addEventListener("click",async event=>{
     return
   }
   if(action==="signal"){signal=id;maintenance();return}
+  if(action==="choose-configuration"){
+    el("configuration").dataset.selection=id
+    maintenance()
+    return
+  }
   if(action==="select-outcome"){
     selectedFunction=id
     maintenance()

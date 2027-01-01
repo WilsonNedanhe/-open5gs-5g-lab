@@ -131,11 +131,20 @@ class TrialInputs(unittest.TestCase):
             self.assertFalse((root/"decision.next").exists())
 
     def test_wait_never_arms_a_trial(self):
-        with patch("core_agent.trials.baseline", side_effect=[TelemetryError(), (http(), sample(0))]), \
+        with patch.object(repair, "check_configuration"), \
+                patch("core_agent.trials.baseline", side_effect=[TelemetryError(), (http(), sample(0))]), \
                 patch("core_agent.trials.forecast", return_value=PLAN), patch("core_agent.trials.time.sleep"), \
                 patch("core_agent.repair.send") as send:
             self.assertEqual(trials.preflight("n6", 60), PLAN)
             send.assert_not_called()
+
+    def test_misconfigured_original_ue_stops_preflight_even_without_registration(self):
+        with patch.object(trials, "baseline", side_effect=TelemetryError()), \
+                patch.object(repair, "check_configuration", side_effect=repair.ConfigurationBlocked()) as guard, \
+                patch.object(trials.time, "sleep") as sleep, self.assertRaises(repair.ConfigurationBlocked):
+            trials.preflight("n6", 600)
+        guard.assert_called_once_with("n6", starting=True)
+        sleep.assert_not_called()
 
     def test_wait_cannot_be_combined_with_an_approval(self):
         for flags in (["--run", "n4", "--wait", "90"], ["--check", "n4", "--wait", "901"],
@@ -170,7 +179,9 @@ class TrialLifecycle(unittest.TestCase):
         self.clock.monotonic.return_value = 0
         self.clock.sleep.side_effect = lambda _: None
         self.dispatch = Mock()
-        for item in [patch.object(autonomy, "time", self.clock), patch.object(trials, "time", self.clock),
+        self.config_check = Mock()
+        for item in [patch.object(repair, "check_configuration", self.config_check),
+                     patch.object(autonomy, "time", self.clock), patch.object(trials, "time", self.clock),
                      patch.object(repair, "time", self.clock), patch.object(repair, "send", self.dispatch),
                      patch.object(repair, "poll", self.poll), patch.object(trials, "poll", self.poll),
                      patch.object(trials, "forecast", return_value=PLAN),
@@ -258,6 +269,24 @@ class TrialLifecycle(unittest.TestCase):
                 answer = copilot.answer(frame, "Review "+scope+" fresh UE", source="live", now=T+110)
                 self.assertIn("Authentication challenge", json.dumps(answer["facts"]))
                 self.assertNotIn("access_requested", json.dumps(answer))
+
+    def test_bad_configuration_prevents_injection_or_subsequent_repair(self):
+        for previous, actions in (([], []), ([None], ["begin"])):
+            with self.subTest(actions=actions), tempfile.TemporaryDirectory() as work:
+                self.folder = Path(work)
+                self.clock.time.return_value = T
+                self.dispatch.reset_mock()
+                self.config_check.reset_mock()
+                self.config_check.side_effect = [*previous, repair.ConfigurationBlocked()]
+                with patch.object(access, "baseline"), self.assertRaises(repair.ConfigurationBlocked):
+                    self.exercise(assure=True)
+                self.assertEqual([c.args[1] for c in self.dispatch.call_args_list], actions)
+                for check in self.config_check.call_args_list:
+                    self.assertEqual(check.args, ("n6", 62))
+                    self.assertEqual(check.kwargs, dict(directory=self.folder.parent, assure=True))
+                row = results.read(self.folder, T+40)["n6"]
+                self.assertEqual((row["stage"], row["reason"]), ("blocked", "configuration"))
+                self.assertEqual(list(self.folder.glob("claimed-*")), [])
 
     def test_never_dispatch_without_guest_capability(self):
         with patch.object(access, "baseline", side_effect=TelemetryError("not prepared")), self.assertRaises(TelemetryError):

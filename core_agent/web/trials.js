@@ -7,6 +7,7 @@ const stages={
   unconfirmed:"Unconfirmed",unverified:"Service unverified",unavailable:"Unreadable",interrupted:"Interrupted"
 }
 const reasons={
+  configuration:"The guest configuration check failed or was unavailable. Review Configuration before retrying.",
   access:"Fresh UE assurance was incomplete. Check authentication, the new session and release.",
   baseline:"The guest lacked a clean baseline or a complete forecast.",
   evidence:"The evidence did not establish a single eligible fault.",

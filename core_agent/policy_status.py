@@ -8,6 +8,7 @@ ACTIVE = ("armed", "observing", "applying", "verifying", "committing", "confirmi
 FINISHED = ("verified", "rolled_back", "cancelled", "expired", "blocked", "unconfirmed", "unverified")
 
 REASONS = {
+    "configuration": "The guest configuration check failed or was unavailable. Review Configuration before retrying.",
     "cancelled": "The operator withdrew approval.",
     "expired": "The approval window closed.",
     "evidence": "The measurements did not establish a single eligible fault.",

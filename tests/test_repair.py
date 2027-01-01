@@ -79,7 +79,7 @@ class GuardTests(unittest.TestCase):
 
 class Decisions(unittest.TestCase):
     def setUp(self):
-        for name in ("poll", "send", "time", "audit"):
+        for name in ("poll", "send", "time", "audit", "check_configuration"):
             mock = patch.object(repair, name)
             setattr(self, name, mock.start())
             self.addCleanup(mock.stop)
@@ -99,6 +99,7 @@ class Decisions(unittest.TestCase):
     def test_rejection_never_applies(self):
         self.poll.side_effect = [frame(), frame("rejected", 105)]
         repair.execute(URL, 42, reject=True)
+        self.check_configuration.assert_not_called()
         self.send.assert_called_once_with(42, "reject", "n6")
 
     def test_commit_requires_distinct_full_samples_and_guest_ack(self):

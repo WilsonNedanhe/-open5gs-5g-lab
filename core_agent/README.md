@@ -540,6 +540,49 @@ separate seeded scenarios and an idealized trailing packet window. Real
 detection time depends on workload and scrape timing. Replay and audit
 data never enter live history.
 
+## Configuration checks
+
+Open **Forecasts → Validation → [Configuration](http://127.0.0.1:3100/#configuration)**
+or ask the copilot “Review N6 configuration”. Select the main lab, an
+isolated guest or one of five labeled examples. Each issue includes the
+observed settings, the expected values, a suggested correction and the
+service checks to repeat. The examples use the same comparison code.
+
+On the trusted Docker host, run from the repository root.
+
+```bash
+python3 -m pip install -r cloud-lab/requirements.txt
+python3 -m core_agent.configcheck --scope lab
+python3 -m core_agent.dashboard --cloud-lab --interval 5 --config-interval 120
+```
+
+Use `--scope n4` or `--scope n6` for a prepared trial. The CLI prints JSON
+and exits with 0 when every check passes or 1 when blocked or unavailable.
+The optional dashboard worker checks only the main local lab every 60–240
+seconds. It requires history and loopback Prometheus on port 9090. A page
+visit or copilot question never starts a scan. The server revalidates
+`.corescope/config-{scope}.json` for `/api/live` and drops the comparison
+after five minutes. A repair always takes a new reading for its guest.
+
+| Check | Evidence required in the bundled lab |
+| --- | --- |
+| Subscriber | The generated UE matches its synthetic test account and its MongoDB subscription is active. |
+| PLMN | UE and gNB MCC and MNC match a PLMN present in AMF GUAMI, TAI and PLMN support. MNC digit count matters. |
+| Tracking area | The AMF serves the gNB TAC on the same PLMN. |
+| Slice | SST and optional SD agree across the UE session, configured and default NSSAI, gNB, AMF, NSSF and subscription. |
+| DNN | The requested APN is allowed on that subscription slice and served by IPv4 pools at both SMF and UPF. |
+
+This checks one non-roaming IPv4 session per UE in the supplied lab
+templates. The reader uses the generated UERANSIM profiles, Open5GS boot
+files and selected live MongoDB fields. It does not inspect runtime edits
+inside the VM, compare authentication keys, or cover general roaming,
+multiple UE sessions or implicit DNN selection. Keep configuration
+snapshots private. They contain network names and settings. Only the
+identity comparison result is stored, without subscriber identifiers,
+keys or raw YAML. Recovery still needs measured registration, PDU setup
+and application service. See the [Open5GS quickstart](https://open5gs.org/open5gs/docs/guide/01-quickstart/)
+and [troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/).
+
 ## Recovery trials
 
 Open **Forecasts → Validation → [Recovery trials](http://127.0.0.1:3100/#trials)**
@@ -1016,6 +1059,7 @@ or add `--ai-port 18085` to the live monitor. Look for `local_model` in
 ## Tests
 
 ```bash
+python3 -m pip install -r cloud-lab/requirements.txt
 python3 -m unittest discover -s tests -v
 ```
 

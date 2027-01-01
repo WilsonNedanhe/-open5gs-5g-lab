@@ -24,6 +24,7 @@ authorized spectrum and test credentials if you connect real equipment.
 - Mailpit for local alert delivery testing
 - A subscriber inventory exporter that never exposes authentication keys
 - A read-only 5G monitor with Open5GS troubleshooting references and recovery checks
+- [Configuration checks](core_agent/README.md#configuration-checks) for the test subscriber, PLMN, tracking area, slice and DNN
 - A separate [automatic repair controller](cloud-lab/REPAIR.md#preapprove-one-automatic-repair) for preapproved N4 or N6 lab exercises
 - An [isolated cloud lab](cloud-lab/README.md) with live Open5GS telemetry and a UE-to-N6 test
 
@@ -52,6 +53,20 @@ select **Ask Copilot**. Follow up with “What evidence supports that?” and
 “Was recovery verified?” Answers include timestamps, saved evidence and
 Open5GS references. The [copilot guide](core_agent/README.md#telecom-copilot)
 explains the optional local model and the read-only question API.
+
+Open **Forecasts → Validation → [Configuration](http://127.0.0.1:3100/#configuration)**
+to compare a UE with the serving network. Five simulated examples are
+available offline. To inspect a running cloud lab, install the reader and
+run a local comparison from the repository root.
+
+```bash
+python3 -m pip install -r cloud-lab/requirements.txt
+python3 -m core_agent.configcheck
+```
+
+For recurring checks, add `--config-interval 120` to the dashboard command
+above. A fresh comparison is required for controlled repairs and trials
+even when scheduled checks are off.
 
 For an operator-approved, reversible change in the disposable guest, see
 the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard

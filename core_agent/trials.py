@@ -186,8 +186,15 @@ class TrialApproval(autonomy.Approval):
     def wait(self):
         self.reason = "baseline"
         self.publish()
-        first, previous = baseline(self.scope)
+        try:
+            first, previous = baseline(self.scope)
+        except (Refused, TelemetryError):
+            # A misconfigured original UE may never reach the first healthy sample.
+            repair.check_configuration(self.scope, directory=self.directory.parent, assure="access" in self.row)
+            raise
         self.ticket = first["id"]
+        repair.check_configuration(self.scope, self.ticket, directory=self.directory.parent, assure="access" in self.row)
+        self.check()
         if "access" in self.row:
             access.baseline(self.url, self.scope, self.ticket)
         self.n3.update(previous, time.time())
@@ -337,13 +344,26 @@ class TrialApproval(autonomy.Approval):
 def preflight(scope, wait, *, progress=None):
     """Waiting is read-only. No grant or controller lock is acquired."""
     deadline = time.monotonic() + wait
+    checked = None
+    next_scan = 0
     while True:
         if progress:
             progress()
         try:
             proof, _ = baseline(scope)
+            if proof["id"] != checked or time.monotonic() >= next_scan:
+                repair.check_configuration(scope, proof["id"])
+                checked = proof["id"]
+                next_scan = time.monotonic() + 120
             return forecast(scope, proof["baseline_seconds"])
+        except repair.ConfigurationBlocked:
+            raise
         except (Refused, TelemetryError):
+            # Check for a provisioning error while registration is still pending.
+            # A missing container or database is normal during early guest boot.
+            if checked is None and time.monotonic() >= next_scan:
+                repair.check_configuration(scope, starting=True)
+                next_scan = time.monotonic() + 30
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise

@@ -16,6 +16,14 @@ A separate virtual serial channel for the chosen exercise accepts a fixed
 verb and the boot's random numeric trial ID. Access to Docker controls
 authorization. Keep the socket private.
 
+Install the [configuration reader](README.md#check-the-cloud-lab-configuration)
+with `python3 -m pip install -r cloud-lab/requirements.txt` before starting an
+exercise. Manual approvals and one-use policies both compare the selected
+guest's boot settings with its current test subscription immediately before
+the final telemetry check. If the comparison fails or cannot be collected,
+the controller refuses to apply the repair. You can still reject a pending
+exercise. Use `python3 -m core_agent.configcheck` to review the main lab.
+
 ## Preapprove one automatic repair
 
 A trusted local operator can approve one future exercise before the fault

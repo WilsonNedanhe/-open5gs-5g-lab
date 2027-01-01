@@ -25,6 +25,22 @@ class Refused(Exception):
     """No action is authorized or the outcome cannot be confirmed."""
 
 
+class ConfigurationBlocked(Refused):
+    """The selected guest's configuration could not be verified."""
+
+
+def check_configuration(target, ticket=None, *, directory=None, assure=False, starting=False):
+    from .configcheck import scan
+
+    result = scan(target, directory or AUDIT.parent, ticket=ticket, assure=assure)
+    if result["state"] == "ready" or (starting and result["state"] == "unavailable"):
+        return
+    details = [f'{p["profile"]} · {row["label"]} · {row["correction"]}'
+               for p in result.get("profiles", ()) for row in p["checks"] if row["state"] != "match"]
+    raise ConfigurationBlocked("Configuration check stopped the exercise. " +
+                               (" ".join(details) or result["advice"]))
+
+
 @contextmanager
 def controller_lock():
     """Only one local operator or policy may control the disposable guest."""
@@ -200,6 +216,12 @@ def execute(url, ticket, reject=False, scope="n6", *, policy=None):
     channel = policy.channel if policy else None
     dispatch = channel.send if channel else send
     journal = channel.audit if channel else audit
+    if not reject:
+        # Inspect before taking the final live sample. Never use a cached verdict.
+        if channel:
+            check_configuration(scope, ticket, directory=channel.directory.parent, assure="access" in channel.row)
+        else:
+            check_configuration("lab", ticket)
     snapshot = current(url, ticket, scope)
     if snapshot.trial.stage != "pending":
         raise Refused("This exercise no longer accepts a decision")

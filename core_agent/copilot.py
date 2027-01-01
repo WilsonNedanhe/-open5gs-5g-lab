@@ -2,7 +2,7 @@
 
 import re
 
-from . import access_faults
+from . import access_faults, configuration
 from .model import classify
 from .policy_status import ACTIVE
 from .runbooks import FUNCTIONS, GUIDANCE, GUIDES, METRICS, QUICKSTART, TROUBLE
@@ -92,6 +92,13 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    if re.search(r"\b(config(?:uration)?(?:s)?|plmn|tac|s[- ]?nssai|slice mismatch|subscriber profiles?|"
+                 r"dnn (?:check|mismatch)|check (?:the )?(?:slice|dnn)|configured dnn)\b", text):
+        if re.search(r"\b(edit|write|change|set|modify|update|provision|inject|launch|trigger)\b", text):
+            return "action", "core", "rules"
+        scopes = set(re.findall(r"\b(n4|n6)\b", text))
+        topic = {"n4":"association", "n6":"reachability"}.get(next(iter(scopes)), "core") if len(scopes)==1 else "core"
+        return "configuration", topic, "rules"
     reliability = re.search(r"\b(resilience|repeatability|trial (?:series|history|reliability)|"
                             r"recovery (?:series|reliability)|repair reliability|(?:n4|n6) reliability)\b", text)
     if reliability or re.search(r"\b(recovery trials?|fault injection|(?:n4|n6) trials?|trial results?|"
@@ -199,6 +206,24 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "configuration":
+        scope = {"association": "n4", "reachability": "n6"}.get(topic, "lab")
+        report = data.get("configuration", {}).get(scope)
+        label = "Ordinary lab" if scope == "lab" else scope.upper()+" guest"
+        if not live or stale or not report or not report.get("at") or not 0 <= now-report["at"] <= configuration.MAX_AGE:
+            return reply("No current configuration comparison", f"Collect a fresh {label.lower()} snapshot on the local controller.", refs=())
+        if report["state"] != "ready" and report["state"] != "blocked":
+            return reply(label+" configuration unavailable", report.get("advice", "Collect a fresh snapshot."), refs=())
+        for profile in report["profiles"]:
+            for row in profile["checks"]:
+                fact(profile["profile"]+" · "+row["label"], f'{row["actual"]} · {row["expected"]} · {row["state"]}')
+                if row["correction"]:
+                    fact("Recommended check", row["correction"])
+                    fact("Verify recovery", row["verify"])
+        fact("Compared", f'{report["matched"]} of {report["total"]} settings matched', report["at"])
+        return reply(label+" configuration", "Resolve the mismatches before recovery." if report["state"]=="blocked"
+                     else "The settings agree. Verify registration and application service separately.",
+                     "This comparison is read-only.", refs=report["sources"], prompts=["Review N4 configuration", "Review N6 configuration"])
     if intent == "resilience":
         history = data.get("resilience")
         if not live or stale or not history:

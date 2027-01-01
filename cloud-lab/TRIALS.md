@@ -16,6 +16,9 @@ copilot only read summaries. A forecast cannot authorize a fault or repair.
 
 Start with the [ordinary lab setup](README.md#start-and-verify). Preparation
 uses the cached images, the local Docker socket and Python 3.10 or later.
+Install the [configuration reader](README.md#check-the-cloud-lab-configuration)
+once with `python3 -m pip install -r cloud-lab/requirements.txt` before
+running a single exercise or a series.
 Allow space for a second stack. The Docker VFS driver copies image contents
 for each container. Run one trial stack at a time on a small host.
 
@@ -49,6 +52,19 @@ All four function forecasts and at least three combined warning signals
 must be available. A PDU setup measurement can be idle between session
 requests. A missing signal can make the combined forecast partial.
 Preparing a guest and checking readiness grant no permission to act.
+
+The readiness check compares each configured UE with the gNB, Open5GS
+settings and that guest's test subscription. A provisioning mismatch can
+surface even before the original UE registers. To inspect the individual
+checks, run `python3 -m core_agent.configcheck --scope "$scope"`. An
+assurance guest has two profiles and must pass ten checks.
+
+The controller collects a fresh, guest-specific comparison before starting
+a fault and again before applying the repair. A blocked attempt before
+injection is excluded from recovery statistics. Review the correction in
+**Forecasts → Validation → Configuration** and prepare a corrected guest
+before another attempt. The reader cannot edit a subscription or start a
+recovery. A matching configuration still requires full service verification.
 
 ## Authorize and verify one exercise
 

@@ -54,6 +54,22 @@ If port 9090 is occupied, export `LAB_PROM_PORT=19090` and
 the agent. Only Prometheus publishes a Docker port, bound to host loopback.
 Keep the dashboard on loopback or behind an authenticated private proxy.
 
+## Check the cloud lab configuration
+
+Use a Python environment on the trusted Docker host with access to
+`/var/run/docker.sock`. Install the reader before running a repair or trial.
+
+```bash
+python3 -m pip install -r cloud-lab/requirements.txt
+python3 -m core_agent.configcheck --scope lab
+```
+
+To check every two minutes, start the dashboard with
+`--cloud-lab --interval 5 --config-interval 120` on the default local
+Prometheus endpoint. Open **Forecasts → Validation → Configuration**.
+See [configuration checks](../core_agent/README.md#configuration-checks)
+for the source fields, supported profiles and limitations.
+
 ## Inspect events
 
 Open **Event timeline** below the topology. On a healthy boot expect NG

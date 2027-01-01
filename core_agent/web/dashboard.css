@@ -1030,3 +1030,69 @@ main:has(#outcomes:not([hidden])) #service-notice,.synthetic #service-notice{dis
   .ue-observation{padding:13px}
   .ue-explore{font-size:12px}
 }
+
+/* Read-only subscriber and core configuration comparison */
+.cfg-controls,.cfg-controls>div,.cfg-controls span,.cfg-result,.cfg-badge,.cfg-count{display:flex;align-items:center}
+.cfg-controls{justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.cfg-controls>div{flex-wrap:wrap;gap:4px;font-size:13px}
+.cfg-controls>div:first-child{background:#eaeef7;border-radius:10px;padding:4px}
+.cfg-controls span{gap:5px;color:var(--muted);margin-right:6px;font-size:12px;font-weight:560}
+.cfg-controls button{padding:8px 12px;border-radius:7px;font-weight:560;color:#53607d}
+.cfg-controls button:hover{color:var(--purple);background:#f0edff}
+.cfg-controls button[aria-pressed=true]{background:#fff;color:#5636dc;box-shadow:0 1px 4px #30336c18}
+.cfg-controls>div+div button{border:1px solid #dfe2ef;padding:7px 10px;font-size:12px}
+.cfg-controls>div+div button[aria-pressed=true]{background:#eeebff;border-color:#c6baff}
+.cfg-result,.cfg-profile,.cfg-empty,.cfg-fixes{margin-bottom:var(--space);padding:20px 24px}
+.cfg-result{gap:14px}
+.cfg-mark{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:12px}
+.cfg-ok .cfg-mark,.cfg-row.match .cfg-badge{background:#e4f8f1;color:#116950}
+.cfg-blocked .cfg-mark,.cfg-row.mismatch .cfg-badge{color:#8a4503;background:#fff0d4}
+.cfg-count{margin-left:auto;flex-direction:column;align-items:flex-end;font-weight:520}
+.cfg-count b{font-size:21px;color:var(--ink);letter-spacing:-.6px}
+.cfg-result p,.cfg-empty p,.cfg-fixes p,.cfg-foot p{font-size:13px;margin-top:5px}
+.cfg-result p,.cfg-count,.cfg-profile small{font-size:12px;color:#626f8a}
+.cfg-profile .section-title{padding:0 0 16px}
+.cfg-profile .section-title svg,.cfg-foot .refs{color:var(--purple)}
+.cfg-row{display:grid;grid-template-columns:1.05fr 1.15fr 1.2fr 116px;align-items:center;gap:20px;border-top:1px solid var(--line);padding:15px 8px;font-size:13px;line-height:1.5;color:#394361}
+.cfg-row>div{min-width:0;overflow-wrap:anywhere}
+.cfg-head{color:var(--muted);background:#f7f8fc;font-size:12px;font-weight:560;border:0;border-radius:6px;padding:10px 8px}
+.cfg-head+.cfg-row{border:0}
+.cfg-row strong,.cfg-fixes strong{font-size:14px;font-weight:610;color:var(--ink)}
+.cfg-row:last-child{padding-bottom:0}
+.cfg-row small{display:block;margin-top:3px}
+.cfg-row>div:not(:first-child) small,.cfg-foot h4{display:none}
+.cfg-head span:last-child{padding-left:8px}
+.cfg-badge{width:fit-content;padding:4px 9px;gap:6px;border-radius:7px;font-size:12px;font-weight:570;color:#555d76;background:#f1f3fa}
+.cfg-fixes{border-color:#f2dba9}
+.cfg-fixes h2 svg{color:#b25c04}
+.cfg-fixes>div{margin-top:14px;padding:15px 18px;border-radius:10px;background:#fff8ec;overflow-wrap:anywhere}
+.cfg-fixes b{font-weight:620}
+.cfg-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.cfg-foot p{flex:1 1 420px;margin:0;max-width:720px}
+.cfg-empty code{display:inline-block;max-width:100%;overflow-wrap:anywhere;padding:10px;background:#f5f5fc;border-radius:8px;margin-top:12px;font-size:12px}
+@media(max-width:820px){
+  .cfg-row{gap:12px;grid-template-columns:1fr 1fr 1fr 112px}
+  .cfg-controls>div{gap:5px}
+}
+@media(max-width:680px){
+  .cfg-profile,.cfg-result,.cfg-empty,.cfg-fixes{padding:16px}
+  .cfg-row{grid-template-columns:1fr 1fr;gap:10px;padding:14px 0;font-size:12px}
+  .cfg-head{display:none}
+  .cfg-row>div:not(:first-child) small{display:block;margin:0 0 3px;font-size:11px}
+  .cfg-row small{font-size:11px}
+  .cfg-row>div:first-child{grid-column:1/-1;padding-right:108px}
+  .cfg-row>span{grid-area:1/2;justify-self:end}
+  .cfg-count{flex-direction:row;align-items:center;gap:7px;margin:0}
+  .cfg-count b{font-size:16px}
+  .cfg-result{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px}
+  .cfg-result .cfg-count{grid-column:2}
+  .cfg-mark{align-self:start;width:34px;height:34px;border-radius:10px}
+  .cfg-controls button,.cfg-controls>div+div button{font-size:12px;padding:7px 8px}
+  .cfg-controls>div+div button{font-size:11px}
+  .cfg-fixes>div{padding:12px}
+  .cfg-fixes p{font-size:12px}
+}
+@media(max-width:560px){
+  #validation-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px 6px}
+  #validation-tabs a{padding:6px 2px 8px}
+}

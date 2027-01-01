@@ -187,7 +187,9 @@ class Approval:
         raise Refused("Post-commit checks timed out")
 
     def failure(self, exc, fallback):
-        if isinstance(exc, TelemetryError):
+        if isinstance(exc, repair.ConfigurationBlocked):
+            self.reason = "configuration"
+        elif isinstance(exc, TelemetryError):
             self.reason = "telemetry"
         elif isinstance(exc, KeyboardInterrupt):
             self.reason = "cancelled"

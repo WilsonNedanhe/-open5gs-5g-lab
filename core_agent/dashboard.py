@@ -11,7 +11,8 @@ from pathlib import Path
 from random import Random
 from urllib.parse import parse_qs, urlsplit
 
-from . import access_faults, drills, function_audit, function_models, function_study, risk, trial_history, trial_results, validation_demo
+from . import access_faults, configuration, drills, function_audit, function_models, function_study
+from . import risk, trial_history, trial_results, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .function_validation import Observer
@@ -35,6 +36,7 @@ ASSETS = {
     "/validation.js": ("validation.js", "text/javascript"),
     "/risk.js": ("risk.js", "text/javascript"),
     "/trials.js": ("trials.js", "text/javascript"),
+    "/configuration.js": ("configuration.js", "text/javascript"),
     "/outcomes.js": ("outcomes.js", "text/javascript"),
     "/functions.js": ("functions.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
@@ -276,6 +278,7 @@ class Live:
         if self.validation:
             if self.history.audit:
                 directory = self.history.audit.parent / "trials"
+                frame["configuration"] = configuration.read(directory.parent, stamp)
                 trials = trial_results.read(directory, stamp)
                 frame["resilience"] = trial_history.report(directory, stamp, trials)
                 frame["trials"] = access_faults.present(trials)
@@ -289,6 +292,17 @@ class Live:
         while True:
             self.refresh()
             time.sleep(self.interval)
+
+    def compare_settings(self, interval):
+        """Optional fixed local scan, independent of page visits and telemetry polls."""
+        from .configcheck import scan
+
+        while True:
+            try:
+                scan("lab", self.history.audit.parent)
+            except OSError:
+                print("Configuration snapshot could not be saved.", flush=True)
+            time.sleep(interval)
 
 
 def question_frame(request, current, now):
@@ -364,6 +378,7 @@ class Handler(BaseHTTPRequestHandler):
             data = {
                 "guides": {name: asdict(guide) for name, guide in GUIDANCE.items()},
                 "accessExamples": access_faults.examples(),
+                "configurationExamples": configuration.examples(),
                 "cloudLab": live.history.monitor.cloud_lab,
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),
@@ -400,6 +415,8 @@ def main():
     parser.add_argument("--no-history", action="store_true", help="Keep incidents in memory only and skip the audit")
     parser.add_argument("--simulation-interval", type=int, default=0,
                         help="Seconds between synthetic training rounds (minimum 60, default off)")
+    parser.add_argument("--config-interval", type=int, default=0,
+                        help="Compare the ordinary local lab settings every 60–240 seconds (default off)")
     args = parser.parse_args()
     url = urlsplit(args.prometheus)
     if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
@@ -411,6 +428,10 @@ def main():
     if any(port is not None and not 1 <= port <= 65535 for port in (args.ai_port, args.copilot_port)):
         parser.error("Invalid local model port")
     monitor = Monitor(args.min_ues, args.expect_data, args.ai_port, cloud_lab=args.cloud_lab)
+    if args.config_interval and (not 60 <= args.config_interval <= 240 or not args.cloud_lab or args.no_history
+                                 or args.prometheus.rstrip("/") not in ("http://127.0.0.1:9090", "http://localhost:9090")
+                                 or os.getenv("LAB_PROM_PORT", "9090") != "9090"):
+        parser.error("Configuration scans require the local cloud lab on port 9090, history and a 60–240 s interval")
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.copilot_port = args.copilot_port
         server.simulations = Simulations(None if args.no_history else args.history_dir, args.simulation_interval)
@@ -419,6 +440,8 @@ def main():
                            collect=reader(args.prometheus))
         if args.cloud_lab:
             server.live.history.maintenance = Maintenance(args.prometheus)
+        if args.config_interval:
+            threading.Thread(target=server.live.compare_settings, args=(args.config_interval,), daemon=True).start()
         threading.Thread(target=server.live.run, daemon=True).start()
         print(f"CoreScope listening on {args.host}:{args.port}", flush=True)
         server.serve_forever()

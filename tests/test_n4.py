@@ -144,7 +144,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][-3:], ["/tmp/n4.in", "apply", "42"])
 
     def setUp(self):
-        for name in ("time", "audit"):
+        for name in ("time", "audit", "check_configuration"):
             mock = patch.object(repair, name)
             setattr(self, name, mock.start())
             self.addCleanup(mock.stop)
