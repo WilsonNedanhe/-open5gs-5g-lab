@@ -1,4 +1,5 @@
 import { renderConfiguration } from "./configuration.js"
+import { renderDrift, incidentDrift } from "./drift.js"
 import { exampleDialog, renderTrials } from "./trials.js"
 import { renderOutcomes } from "./outcomes.js"
 import { renderValidation } from "./validation.js"
@@ -450,6 +451,7 @@ function investigation(e){
   return [e.title,`
     <div class="inline">${status(e)} <span class="tag">${nf(e.id).toUpperCase()}</span>Detected ${when(e.opened)}</div>
     <p>${e.meaning}</p>
+    ${incidentDrift(data.drift,e,icon)}
     ${e.root_cause?`<button class="cause-summary" data-action="causes" data-id="${incidentKey(e)}">
       <span>${icon("search",16)} Root-cause investigation · ${causeLabel(e.root_cause)}</span>
       <strong>${e.root_cause.leading || "More evidence needed"}</strong>
@@ -619,25 +621,28 @@ function notify(message) {
 const simulations=createSimulations(el("simulations"),get,icon)
 function navigate() {
   const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",functions:"Function forecasts",validation:"Prediction validation",outcomes:"Function validation",trials:"Recovery trials",configuration:"Configuration checks",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
+  pages.drift="Configuration drift"
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
   document.title=pages[current]+" · CoreScope"
   for(const name of Object.keys(pages)) el(name).hidden=name!==current
   const synthetic=current==="simulations"
-  const forecasting=["simulations","forecasts","risk","functions","validation","outcomes","trials","configuration"].includes(current)
+  const validation=["validation","outcomes","trials","configuration","drift"].includes(current)
+  const forecasting=validation || ["simulations","forecasts","risk","functions"].includes(current)
   el("forecast-tabs").hidden=!forecasting
-  el("validation-tabs").hidden=!["validation","outcomes","trials","configuration"].includes(current)
+  el("validation-tabs").hidden=!validation
   el("monitor-actions").hidden=synthetic
   document.body.classList.toggle("synthetic",synthetic)
   simulations(synthetic)
   document.querySelectorAll("nav a,#forecast-tabs a,#validation-tabs a").forEach(a=>{
-    if(a.hash==="#"+current || (["outcomes","trials","configuration"].includes(current) && a.matches('#forecast-tabs [href="#validation"]')) || (forecasting && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
+    if(a.hash==="#"+current || (validation && a.matches('#forecast-tabs [href="#validation"]')) || (forecasting && a.dataset.page==="forecasts")) a.setAttribute("aria-current","page")
     else a.removeAttribute("aria-current")
   })
   window.scrollTo(0,0)
 }
 function maintenance(){
+  renderDrift(el("drift"),el("drift-notice"),data,live()&&!offline,config.driftExamples,icon,sourceLinks)
   renderConfiguration(el("configuration"),data,live(),offline,config.configurationExamples,icon,sourceLinks)
   renderTrials(el("trials"),data,live(),offline,icon,sourceLinks)
   renderOutcomes({panel:el("outcomes"),notice:el("service-notice"),data,selected:selectedFunction,step,live:live(),offline,icon})
@@ -757,6 +762,13 @@ document.addEventListener("click",async event=>{
     return
   }
   if(action==="signal"){signal=id;maintenance();return}
+  if(action==="review-drift"){
+    if(dialog)closeDialog()
+    el("drift").dataset.selection="lab"
+    maintenance()
+    location.hash="drift"
+    return
+  }
   if(action==="choose-configuration"){
     el("configuration").dataset.selection=id
     maintenance()

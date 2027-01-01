@@ -60,6 +60,7 @@ export function renderConfiguration(panel,data,live,offline,examples,icon,source
       <div><h2>${title}</h2><p>${description}</p></div>
       <div class="cfg-count"><b>${report.matched} / ${report.total}</b> checks matched</div>
     </section>
+    ${selection==="lab"?`<a class="drift-shortcut" href="#drift" data-action="review-drift">Compare with the verified reference ${icon("right",15)}</a>`:""}
     ${diagnosis(report,icon)}
     ${report.profiles.map(p=>table(p,icon)).join("")}
     <section class="cfg-foot"><p>Compared against the test subscription and Open5GS boot settings.

@@ -583,6 +583,86 @@ keys or raw YAML. Recovery still needs measured registration, PDU setup
 and application service. See the [Open5GS quickstart](https://open5gs.org/open5gs/docs/guide/01-quickstart/)
 and [troubleshooting guide](https://open5gs.org/open5gs/docs/troubleshoot/01-simple-issues/).
 
+## Configuration drift
+
+Open **Forecasts → Validation → [Drift](http://127.0.0.1:3100/#drift)**.
+Use the [configuration checks](#configuration-checks) setup above. A local
+dashboard with history reads the main lab snapshot on every telemetry
+poll. Use `--config-interval 120` for ongoing scans. A manual
+`python3 -m core_agent.configcheck --scope lab` also supplies a reading.
+The browser, copilot and simulated examples cannot trigger a scan.
+
+### Establish the reference
+
+All five settings checks must agree. Two healthy service observations
+after the same scan must have advancing measurement times and increasing
+N3 packet counters in both directions. CoreScope requires all four NF
+scrapes, both PFCP peers, one UE, one PDU session, one policy session,
+zero observed authentication rejects, bidirectional N3 rates and a passing
+N6 echo. Readings must be at most 15 seconds old and the two observations
+at most 30 seconds apart. Incomplete evidence resets the pending check.
+Exercise activity pauses tracking. Remote sources, dashboards without
+history and the isolated N4 and N6 guest profiles cannot seed a reference.
+
+The reference stays fixed even if two compatible settings change together.
+The comparison covers 17 fields, including UE, gNB, AMF and NSSF slice
+settings, subscription slice and DNN pairs, and the SMF and UPF DNN lists.
+Reordering or repeating entries in a membership list has no effect.
+
+### Investigate a change
+
+The drift notice links to the previous and current values. For each changed
+field, CoreScope substitutes its reference value in a private copy of the
+current model and reruns the comparisons. A rollback suggestion requires
+a mismatch to clear without introducing another mismatch. Check subscription
+authorization with the operator before restoring access. A compatible
+change stays visible for review. The tool never edits a live configuration,
+grants access, approves a repair or changes the incident verdict.
+
+| Observed mismatch | Potentially related incident |
+| --- | --- |
+| Subscriber identity or status | Registration failure, or authentication failure with a timed UE rejection |
+| PLMN or tracking area | Registration failure |
+| Slice or DNN | Loss of PDU sessions |
+
+CoreScope records a link only when a specific field passes the substitution
+test and its new value was seen strictly before the failed measurement
+and any relevant rejection evidence. A recent healthy sample must precede
+the failure. A five-minute limit applies to both scan freshness and the
+age of the observed change. An identical scan cannot renew its first
+observation. A missing scan, ambiguous ordering or a long observation gap
+limits the conclusion. A sampled change time is an upper bound on when
+the edit happened. Timing alone cannot establish causation.
+
+Open a linked incident or ask “Review configuration drift” or “What changed
+before the last PDU session failure?” Try **DNN**, **Tracking area**,
+**Compatible**, **Late scan** and **Restored** in the Drift view. The
+examples use an in-memory tracker with simulated time. They never enter
+the live history.
+
+### Verify recovery and retain evidence
+
+After a return to the reference, CoreScope waits for the incident monitor
+to clear and requires two healthy observations again. A restored reference
+records the service check times. Verify fresh access and application traffic
+separately when required by the runbook. The reference covers the monitored
+workload. A new subscriber still needs a separate registration and PDU test.
+
+The local `/api/live` response includes `drift` with the current state,
+baseline summary, differences, history and incident links. CoreScope keeps
+the reference and up to 12 observation periods with up to eight incident
+links per period in `.corescope/drift-v1-*.json`, scoped to the dashboard
+source and workload. The checkpoint is private. It stores validated
+network settings and timestamps without subscriber IDs, keys or raw YAML.
+It survives restarts. Pending service checks start over. A damaged checkpoint
+is preserved and shown as unavailable.
+
+After an approved permanent change, stop the dashboard, archive the
+matching drift checkpoint outside the history directory, and restart it
+with the same settings. Collect a fresh comparison and check the two
+service observations before relying on the new reference. Keep the old
+checkpoint for investigations. Leave the incident and repair journals intact.
+
 ## Recovery trials
 
 Open **Forecasts → Validation → [Recovery trials](http://127.0.0.1:3100/#trials)**

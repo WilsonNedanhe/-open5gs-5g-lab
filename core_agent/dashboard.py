@@ -11,7 +11,7 @@ from pathlib import Path
 from random import Random
 from urllib.parse import parse_qs, urlsplit
 
-from . import access_faults, configuration, drills, function_audit, function_models, function_study
+from . import access_faults, configuration, drift, drift_demo, drills, function_audit, function_models, function_study
 from . import risk, trial_history, trial_results, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
@@ -37,6 +37,7 @@ ASSETS = {
     "/risk.js": ("risk.js", "text/javascript"),
     "/trials.js": ("trials.js", "text/javascript"),
     "/configuration.js": ("configuration.js", "text/javascript"),
+    "/drift.js": ("drift.js", "text/javascript"),
     "/outcomes.js": ("outcomes.js", "text/javascript"),
     "/functions.js": ("functions.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
@@ -266,6 +267,7 @@ class Live:
         self.validation = Validator(self.history.checkpoint) if monitor.cloud_lab else None
         self.service_watch = ServiceWatch() if monitor.cloud_lab else None
         self.outcomes = Observer(self.history.checkpoint) if monitor.cloud_lab else None
+        self.drift = drift.Tracker(self.history.checkpoint) if self.history.audit else None
         self.latest = None
 
     def refresh(self):
@@ -278,7 +280,9 @@ class Live:
         if self.validation:
             if self.history.audit:
                 directory = self.history.audit.parent / "trials"
-                frame["configuration"] = configuration.read(directory.parent, stamp)
+                frame["configuration"], model = configuration.read_with_model(directory.parent, stamp)
+                at = frame["configuration"].get("lab", {}).get("at")
+                frame["drift"] = self.drift.observe(model, at, snapshot, self.history.report, stamp)
                 trials = trial_results.read(directory, stamp)
                 frame["resilience"] = trial_history.report(directory, stamp, trials)
                 frame["trials"] = access_faults.present(trials)
@@ -379,6 +383,7 @@ class Handler(BaseHTTPRequestHandler):
                 "guides": {name: asdict(guide) for name, guide in GUIDANCE.items()},
                 "accessExamples": access_faults.examples(),
                 "configurationExamples": configuration.examples(),
+                "driftExamples": drift_demo.examples(),
                 "cloudLab": live.history.monitor.cloud_lab,
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),

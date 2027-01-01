@@ -183,7 +183,13 @@ def unavailable(scope, error, at):
 
 
 def read(directory, now):
+    return read_with_model(directory, now)[0]
+
+
+def read_with_model(directory, now):
+    """Return the validated main-lab input from the same read as its public report."""
     result = {}
+    lab = None
     for scope in SCOPES:
         try:
             with (directory / f"config-{scope}.json").open("rb") as stream:
@@ -199,20 +205,28 @@ def read(directory, now):
             else:
                 require(set(record) == {"scope", "at", "model"})
                 result[scope] = report(record["model"], scope, at)
+                if scope == "lab":
+                    lab = record["model"]
         except FileNotFoundError:
             continue
         except (ValueError, TypeError, KeyError, OSError, RecursionError, AttributeError):
             result[scope] = unavailable(scope, "record", None)
-    return result
+    return result, lab
 
 
-def examples():
-    """Synthetic settings use the same comparisons without reading a lab or saving results."""
+def example_model():
     base = dict(gnb=dict(plmn="999-70", tac=1, slices=["1"]),
                 guami=["999-70"], tai=[["999-70", 1]], support=[["999-70", "1"]],
                 nssf=["1"], smf=["internet"], upf=["internet"])
     ue = dict(identity=True, status="active", plmn="999-70", slice="1", configured=["1"],
               default=["1"], dnn="internet", allowed=[["1","internet"]])
+    return dict(base, profiles=[ue])
+
+
+def examples():
+    """Synthetic settings use the same comparisons without reading a lab or saving results."""
+    base = example_model()
+    ue = base["profiles"][0]
     cases = {
         "dnn": dict(base, profiles=[dict(ue, dnn="labtest")]),
         "slice": dict(base, profiles=[dict(ue, slice="1-000123")]),

@@ -92,6 +92,12 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    if re.search(r"\b(drift|(?:config(?:uration)?|setting|settings|dnn|slice|plmn|tac) (?:changes?|changed|history|baseline|rollback)"
+                 r"|(?:healthy|verified) (?:reference|configuration)|what changed before|roll back (?:the )?(?:settings|configuration))\b", text):
+        if re.search(r"\b(edit|write|set|modify|update|restore|revert|roll back|rollback|change)\b", text) and not re.search(
+                r"\b(why|should|review|recommend|how|which|what)\b", text):
+            return "action", "core", "rules"
+        return "drift", _topic(text) or "core", "rules"
     if re.search(r"\b(config(?:uration)?(?:s)?|plmn|tac|s[- ]?nssai|slice mismatch|subscriber profiles?|"
                  r"dnn (?:check|mismatch)|check (?:the )?(?:slice|dnn)|configured dnn)\b", text):
         if re.search(r"\b(edit|write|change|set|modify|update|provision|inject|launch|trigger)\b", text):
@@ -206,6 +212,33 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "drift":
+        result = data.get("drift")
+        if re.search(r"\b(?:guest|trials?)\b", question.lower()):
+            return reply("Drift tracking covers the main lab", "Select a guest under Configuration to inspect its latest settings.", refs=())
+        if not live or stale or not result or not result.get("at") or not 0 <= now-result["at"] <= configuration.MAX_AGE:
+            return reply("No current drift comparison", "Check the local main lab scan and dashboard history.", refs=())
+        if result["baseline"]:
+            fact("Reference verified", "Two independent service checks passed", result["baseline"]["checks"][-1])
+        for change in result["changes"]:
+            fact(change["label"], f'{change["before"]} → {change["after"]}', change["since"])
+            fact("Operator review", change["advice"])
+            fact("Verify", change["verify"])
+        links = [link for link in result["correlations"] if topic == "core" or link["id"] == topic]
+        if re.search(r"\b(?:before|preceded|last fault|latest incident)\b", question.lower()):
+            latest = max(items, key=lambda case: case["opened"], default=None)
+            links = [link for link in links if latest and link["opened"] == latest["opened"]
+                     and (topic == "core" or link["id"] == latest["id"])]
+        if links:
+            event = links[0]
+            for field in event["fields"]:
+                fact("Prior change", f'{field["label"]} · {field["before"]} → {field["after"]}', field["since"])
+            fact("Failed measurement", event["title"], event["sample"])
+        return reply("Main lab configuration drift", result["message"],
+                     "The timing supports investigation. It cannot prove causation." if links else
+                     "No matching earlier change was established for this question.",
+                     "The copilot is read-only.", refs=result["sources"],
+                     prompts=["Review the lab configuration", "Is the core healthy?"])
     if intent == "configuration":
         scope = {"association": "n4", "reachability": "n6"}.get(topic, "lab")
         report = data.get("configuration", {}).get(scope)
@@ -575,6 +608,12 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
     root = item.get("root_cause")
     finding = item.get("follow_up") or item.get("diagnosis")
     fact("Detected", guide.title, item["opened"])
+    if live and not stale and intent in ("diagnose", "next"):
+        for link in data.get("drift", {}).get("correlations", []):
+            if link["id"] == name and link["opened"] == item["opened"]:
+                for field in link["fields"]:
+                    fact("Earlier change", f'{field["label"]} · {field["before"]} → {field["after"]}', field["since"])
+                fact("Configuration drift", "A possible contributor. Compare the recorded change with the approved settings.")
     if resolved:
         fact("Verified recovery", f"{resolved-item['opened']} s after detection", resolved)
     else:

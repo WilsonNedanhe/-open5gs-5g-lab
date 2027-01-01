@@ -70,6 +70,14 @@ Prometheus endpoint. Open **Forecasts → Validation → Configuration**.
 See [configuration checks](../core_agent/README.md#configuration-checks)
 for the source fields, supported profiles and limitations.
 
+The same local scan feeds **Forecasts → Validation → Drift**. Leave the
+dashboard running while the UE passes two independent service checks.
+The first verified configuration becomes a fixed reference for this lab.
+Review changes and their timing before deciding whether to revert a
+setting. CoreScope never writes the proposed values. The ordinary
+dashboard keeps a separate [drift history](../core_agent/README.md#configuration-drift)
+from trial guest comparisons.
+
 ## Inspect events
 
 Open **Event timeline** below the topology. On a healthy boot expect NG

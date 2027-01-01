@@ -68,6 +68,13 @@ For recurring checks, add `--config-interval 120` to the dashboard command
 above. A fresh comparison is required for controlled repairs and trials
 even when scheduled checks are off.
 
+Open **Forecasts → Validation → [Drift](http://127.0.0.1:3100/#drift)**
+to compare the main lab with its verified settings. Try the **DNN** and
+**Late scan** examples to see how timing affects an investigation.
+Ask the copilot “What changed before the last session failure?” The
+[drift guide](core_agent/README.md#configuration-drift) explains how
+CoreScope checks proposed corrections and verifies a return to the reference.
+
 For an operator-approved, reversible change in the disposable guest, see
 the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard
 deployment stays read-only.
