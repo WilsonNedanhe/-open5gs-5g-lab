@@ -78,6 +78,26 @@ setting. CoreScope never writes the proposed values. The ordinary
 dashboard keeps a separate [drift history](../core_agent/README.md#configuration-drift)
 from trial guest comparisons.
 
+## Rehearse a configuration change
+
+After building the lab images and installing the configuration reader,
+run the following from the repository root. The first command only plans.
+The second boots two disposable guests in sequence.
+
+```bash
+python3 -m core_agent.rehearsal --example dnn
+python3 -m core_agent.rehearsal --example dnn --run
+```
+
+Keep the `corescope-trial-n6` project and loopback port 19096 free.
+The rehearsal uses fresh profiles, subscriber storage and networks for
+each boot. It omits the serial repair channel. The first guest requests
+`labtest` on the test slice. A fresh guest then requests `internet`.
+Only the fixed test values enter guest startup. Each guest is removed
+after ownership checks. If startup or cleanup fails, inspect the trial
+project before retrying. See [Repair plans](../core_agent/README.md#repair-plans)
+for the checks, supported settings and operator review limits.
+
 ## Inspect events
 
 Open **Event timeline** below the topology. On a healthy boot expect NG

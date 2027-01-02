@@ -25,6 +25,7 @@ authorized spectrum and test credentials if you connect real equipment.
 - A subscriber inventory exporter that never exposes authentication keys
 - A read-only 5G monitor with Open5GS troubleshooting references and recovery checks
 - [Configuration checks](core_agent/README.md#configuration-checks) for the test subscriber, PLMN, tracking area, slice and DNN
+- [Repair plans](core_agent/README.md#repair-plans) with impact estimates, isolated Open5GS verification and rollback guidance
 - A separate [automatic repair controller](cloud-lab/REPAIR.md#preapprove-one-automatic-repair) for preapproved N4 or N6 lab exercises
 - An [isolated cloud lab](cloud-lab/README.md) with live Open5GS telemetry and a UE-to-N6 test
 
@@ -74,6 +75,13 @@ to compare the main lab with its verified settings. Try the **DNN** and
 Ask the copilot “What changed before the last session failure?” The
 [drift guide](core_agent/README.md#configuration-drift) explains how
 CoreScope checks proposed corrections and verifies a return to the reference.
+
+Open **Forecasts → Validation → [Repair plans](http://127.0.0.1:3100/#remediation)**
+or ask “Review the repair plan.” Try **Two faults** to see a joint tracking
+area and DNN correction. Use `python3 -m core_agent.rehearsal --example dnn`
+to inspect a proposal offline. The [operator guide](core_agent/README.md#repair-plans)
+explains how to reproduce the mismatch and verify the correction on disposable
+guests. CoreScope leaves main lab configuration and subscriptions unchanged.
 
 For an operator-approved, reversible change in the disposable guest, see
 the [controlled N4 and N6 repair exercises](cloud-lab/REPAIR.md). The standard

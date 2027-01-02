@@ -92,6 +92,10 @@ def route(question, focus, port):
     action = r"\b(restart|reboot|delete|execute|apply|approve|preapprove|arm|cancel|reject|disable|enable|reconfigure|run|stop|start)\b"
     if re.search(action, text) and not re.search(r"\b(why|did|was|how many|what is|when)\b", text):
         return "action", "core", "rules"
+    if re.search(r"\b(remediation|repair plans?|configuration fixes|rehearsals?|proposed (?:fix|correction|repair))\b", text):
+        if re.search(r"\b(deploy|launch|trigger|inject|write|modify|set|revert)\b", text):
+            return "action", "core", "rules"
+        return "remediation", "core", "rules"
     if re.search(r"\b(drift|(?:config(?:uration)?|setting|settings|dnn|slice|plmn|tac) (?:changes?|changed|history|baseline|rollback)"
                  r"|(?:healthy|verified) (?:reference|configuration)|what changed before|roll back (?:the )?(?:settings|configuration))\b", text):
         if re.search(r"\b(edit|write|set|modify|update|restore|revert|roll back|rollback|change)\b", text) and not re.search(
@@ -212,6 +216,20 @@ def answer(data, question, *, source, now, focus=None, port=None, simulation=Non
         return reply("Keep subscriber data private", "Ask about aggregate network behavior without identifiers or credentials.", refs=())
     if intent == "action":
         return reply("Read-only copilot", "I can explain evidence and verification steps. No network change was issued.", refs=())
+    if intent == "remediation":
+        plan = data.get("remediation")
+        proof = (plan or {}).get("rehearsal", {})
+        if (not live or stale or not plan or not 0 <= now-(plan.get("at") or 0) <= configuration.MAX_AGE
+                or proof.get("expires", now) < now):
+            return reply("No current repair plan", "Check the latest main lab scan and verified reference.", refs=())
+        fact("Current matches", f'{plan["matched"]} of {plan["total"]}', plan["at"])
+        for edit in plan["edits"]:
+            fact(edit["label"], f'{edit["before"]} → {edit["after"]}')
+        if proof:
+            fact("Isolated test", proof["state"].capitalize(), proof.get("finished"))
+        return reply("Main lab repair plan", plan["message"], plan.get("impact"), plan.get("rollback"),
+                     "Deployment requires operator review. No change was issued." if plan["edits"] else "",
+                     refs=plan["sources"])
     if intent == "drift":
         result = data.get("drift")
         if re.search(r"\b(?:guest|trials?)\b", question.lower()):

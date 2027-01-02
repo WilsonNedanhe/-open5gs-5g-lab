@@ -1138,3 +1138,15 @@ main:has(#drift:not([hidden])) #drift-notice,.synthetic #drift-notice{display:no
   .drift-base dl div{flex-wrap:wrap;gap:5px 12px}
   .drift-base dd{text-align:left}
 }
+
+/* Advisory configuration repairs */
+#remediation .plan-block{padding:21px 24px;overflow-wrap:anywhere}
+#remediation h2 svg{color:var(--purple)}
+#remediation article{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+#remediation .drift-grid p{font-size:13px;margin-top:6px;color:#52617a;line-height:1.5}
+#remediation .drift-log h3{margin-bottom:5px}
+#remediation .plan-command{display:block;font-size:12px;border-radius:7px;padding:10px;margin:8px 0 16px;background:#f3f4fb;overflow-wrap:anywhere}
+#remediation .cfg-count{flex-shrink:0}
+@media(max-width:680px){
+  #remediation .plan-block{padding:16px}
+}

@@ -100,7 +100,7 @@ export function createCopilot({el,icon,when,age}){
   function renderReply(container,answer){
     const mode={local_model:"Local AI + rules",rules:"Local rules",fallback:"Rule fallback"}[answer.method]
     const label=answer.intent==="simulation"?"Synthetic drills":answer.source==="demo"?"Simulated":
-      ["configuration","drift"].includes(answer.intent)?"Lab configuration":"Prometheus"
+      ["configuration","drift","remediation"].includes(answer.intent)?"Lab configuration":"Prometheus"
     const head=node("div","chat-meta")
     head.append(symbol("sparkle",17),node("strong","","CoreScope"),node("span","",mode+" · "+label+" · "+when(answer.time)))
     container.replaceChildren(head,node("h3","",answer.title))
@@ -117,6 +117,13 @@ export function createCopilot({el,icon,when,age}){
       container.append(list)
     }
     const links=node("div","refs")
+    if(answer.intent==="remediation"){
+      const link=node("a","","Review repair plan")
+      link.href="#remediation"
+      link.dataset.action="review-plan"
+      link.append(symbol("right",14))
+      links.append(link)
+    }
     if(answer.intent==="drift"){
       const link=node("a","","Review drift history")
       link.href="#drift"

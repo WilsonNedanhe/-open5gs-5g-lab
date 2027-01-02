@@ -16,6 +16,7 @@ services:
     environment:
       LAB_ASSURANCE: ${LAB_ASSURANCE:-0}
       LAB_CHALLENGE: ${LAB_CHALLENGE:?Choose n4 or n6}
+      LAB_REHEARSAL: ${LAB_REHEARSAL:-0}
       LAB_N4_DRILL: "0"
       LAB_N6_DRILL: "0"
     volumes:

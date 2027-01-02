@@ -663,6 +663,74 @@ with the same settings. Collect a fresh comparison and check the two
 service observations before relying on the new reference. Keep the old
 checkpoint for investigations. Leave the incident and repair journals intact.
 
+## Repair plans
+
+Open **Forecasts → Validation → [Repair plans](http://127.0.0.1:3100/#remediation)**
+or ask the copilot “Review the repair plan.” Use the [drift setup](#establish-the-reference)
+to establish a healthy reference. The dashboard automatically compares the
+current scan and searches for a unique smallest correction. It tries up
+to three changed fields together, substituting their verified values in a
+copy and repeating all five configuration checks. A compatible difference
+can remain in the proposed settings. Ambiguous results, larger repairs,
+identity changes and subscription changes require manual review.
+
+Check the affected UE, cell or shared core, confirm which settings were
+intentional, and retain the pre-change values for rollback. A passing
+comparison only establishes consistency. It cannot establish the cause
+of a fault or prove that service works.
+
+### Verify a proposal in isolation
+
+Run from the repository root with the [cloud lab](../cloud-lab/README.md#rehearse-a-configuration-change)
+images and configuration reader available. The default command reads the
+dashboard's local history for `http://127.0.0.1:9090` and shows a proposal.
+An operator can request a rehearsal explicitly.
+
+```bash
+python3 -m core_agent.rehearsal
+python3 -m core_agent.rehearsal --run
+```
+
+Use `--example dnn` with either command for the synthetic input. The other
+examples are `tac`, `combined`, `core`, `subscription` and `compatible`.
+The last two produce no executable test. The dashboard and copilot never
+start a guest. The controller only supports targets matching the bundled
+single-UE template across all 17 fields. It refuses custom targets. The
+controller checks the guest's boot settings and projected subscription
+against the target before and after the two service observations.
+
+For an otherwise standard profile changing from `labtest` to `internet`,
+the controller first reproduces the fault. It requires registration, an
+AMF warning, both N4 peers, zero authentication rejects, zero UPF sessions
+and zero completed UE setups. Open5GS can omit the SMF session series
+until the first session succeeds. Missing measurements alone never count
+as zero. Other eligible plans test only the proposed target on a fresh boot.
+
+The corrected guest must register a UE, establish a PDU session with an
+UPF session, and return two distinct private HTTP payloads through the UE
+tunnel. Two further observations require healthy network functions, one
+registered UE, one PDU session, one policy, both PFCP peers, N6 echo and
+advancing N3 packet counters in both directions. All measurement times must
+advance. Cleanup must succeed and the plan must remain current.
+
+### Review the evidence
+
+The private `.corescope/rehearsal-*.json` files hold a plan fingerprint
+and numeric evidence. The dashboard rechecks the measurements and accepts
+a result for 15 minutes. A new attempt invalidates the previous result.
+The fingerprint covers the source, reference checks, change period and
+all normalized settings before and after the proposal. Example results
+remain separate from live plans. An expired, incomplete or unrelated
+result cannot qualify a plan for review.
+
+The dashboard moves a plan to **Ready for operator review** only when
+every proposed field has a time-ordered link to a still-failing procedure
+and the isolated verification passed. No deployment or live rollback is
+performed. After an operator-approved correction, confirm the latest scan
+and [verify service in the main lab](#verify-recovery-and-retain-evidence).
+If service regresses, stop the rollout, restore the saved settings under
+the operator's change procedure and repeat verification.
+
 ## Recovery trials
 
 Open **Forecasts → Validation → [Recovery trials](http://127.0.0.1:3100/#trials)**

@@ -98,6 +98,8 @@ export function renderDrift(panel,notice,data,live,examples,icon,sourceLinks){
       <div><h2>${titles[result.state]}</h2><p>${subtitle}</p><p>${escape(result.message)}</p></div>
       <div class="cfg-count">${summary}</div></section>
       ${comparison(result,icon,at)}
+      ${!synthetic||["dnn","tac","compatible"].includes(selection)?
+        `<a class="drift-shortcut" href="#remediation" data-action="review-plan" data-id="${selection}">Review repair plan ${icon("right",15)}</a>`:""}
       ${result.baseline?`<div class="drift-grid">${timeline(result,icon,at,data.incidents,selection)}${reference(result.baseline,icon,at)}</div>`:
         `<section class="panel cfg-empty"><h2>Establish a healthy reference</h2>
         <p>Check the main lab settings and confirm that service is healthy. Each check needs new measurements and packet movement in both directions.</p>

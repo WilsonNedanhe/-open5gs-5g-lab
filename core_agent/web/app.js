@@ -1,5 +1,6 @@
 import { renderConfiguration } from "./configuration.js"
 import { renderDrift, incidentDrift } from "./drift.js"
+import { renderRemediation } from "./remediation.js"
 import { exampleDialog, renderTrials } from "./trials.js"
 import { renderOutcomes } from "./outcomes.js"
 import { renderValidation } from "./validation.js"
@@ -622,13 +623,14 @@ const simulations=createSimulations(el("simulations"),get,icon)
 function navigate() {
   const pages={overview:"Network overview",incidents:"Incidents",forecasts:"Predictive maintenance",risk:"Fault risk",functions:"Function forecasts",validation:"Prediction validation",outcomes:"Function validation",trials:"Recovery trials",configuration:"Configuration checks",simulations:"Simulation lab",runbooks:"Runbooks",copilot:"Telecom copilot"}
   pages.drift="Configuration drift"
+  pages.remediation="Repair plans"
   const tab=location.hash.slice(1)
   const current=Object.hasOwn(pages,tab)?tab:"overview"
   el("title").textContent=pages[current]
   document.title=pages[current]+" · CoreScope"
   for(const name of Object.keys(pages)) el(name).hidden=name!==current
   const synthetic=current==="simulations"
-  const validation=["validation","outcomes","trials","configuration","drift"].includes(current)
+  const validation=["validation","outcomes","trials","configuration","drift","remediation"].includes(current)
   const forecasting=validation || ["simulations","forecasts","risk","functions"].includes(current)
   el("forecast-tabs").hidden=!forecasting
   el("validation-tabs").hidden=!validation
@@ -642,6 +644,7 @@ function navigate() {
   window.scrollTo(0,0)
 }
 function maintenance(){
+  renderRemediation(el("remediation"),data,live()&&!offline,config.remediationExamples,icon,sourceLinks)
   renderDrift(el("drift"),el("drift-notice"),data,live()&&!offline,config.driftExamples,icon,sourceLinks)
   renderConfiguration(el("configuration"),data,live(),offline,config.configurationExamples,icon,sourceLinks)
   renderTrials(el("trials"),data,live(),offline,icon,sourceLinks)
@@ -762,6 +765,12 @@ document.addEventListener("click",async event=>{
     return
   }
   if(action==="signal"){signal=id;maintenance();return}
+  if(action==="review-plan"){
+    el("remediation").dataset.selection=id||"lab"
+    maintenance()
+    location.hash="remediation"
+    return
+  }
   if(action==="review-drift"){
     if(dialog)closeDialog()
     el("drift").dataset.selection="lab"

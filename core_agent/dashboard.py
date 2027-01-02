@@ -12,7 +12,7 @@ from random import Random
 from urllib.parse import parse_qs, urlsplit
 
 from . import access_faults, configuration, drift, drift_demo, drills, function_audit, function_models, function_study
-from . import risk, trial_history, trial_results, validation_demo
+from . import remediation, risk, trial_history, trial_results, validation_demo
 from .copilot import TOPICS, answer
 from .evidence import reader
 from .function_validation import Observer
@@ -38,6 +38,7 @@ ASSETS = {
     "/trials.js": ("trials.js", "text/javascript"),
     "/configuration.js": ("configuration.js", "text/javascript"),
     "/drift.js": ("drift.js", "text/javascript"),
+    "/remediation.js": ("remediation.js", "text/javascript"),
     "/outcomes.js": ("outcomes.js", "text/javascript"),
     "/functions.js": ("functions.js", "text/javascript"),
     "/simulations.js": ("simulations.js", "text/javascript"),
@@ -283,6 +284,11 @@ class Live:
                 frame["configuration"], model = configuration.read_with_model(directory.parent, stamp)
                 at = frame["configuration"].get("lab", {}).get("at")
                 frame["drift"] = self.drift.observe(model, at, snapshot, self.history.report, stamp)
+                frame["remediation"] = remediation.live(self.drift.data, frame, directory.parent, stamp)
+                frame["exampleRehearsals"] = {
+                    case: remediation.read(remediation.demo(case), directory.parent, stamp, case)
+                    for case in remediation.CASES
+                }
                 trials = trial_results.read(directory, stamp)
                 frame["resilience"] = trial_history.report(directory, stamp, trials)
                 frame["trials"] = access_faults.present(trials)
@@ -384,6 +390,7 @@ class Handler(BaseHTTPRequestHandler):
                 "accessExamples": access_faults.examples(),
                 "configurationExamples": configuration.examples(),
                 "driftExamples": drift_demo.examples(),
+                "remediationExamples": {case: remediation.demo(case) for case in remediation.CASES},
                 "cloudLab": live.history.monitor.cloud_lab,
                 "interval": live.interval, "expectData": live.history.monitor.expect_data,
                 "minUEs": live.history.monitor.min_ues, "model": bool(live.history.monitor.ai_port),

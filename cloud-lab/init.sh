@@ -92,6 +92,9 @@ publish() {
     if [ -f /run/challenge.prom ]; then
         cat /run/challenge.prom >> /probe/tmp
     fi
+    if [ "${REHEARSAL:-0}" = dnn ] && [ -f /run/events/.dnn-warning ]; then
+        printf 'corescope_rehearsal_warning_seconds{trial="%s"} %s\n' "$LAB_TRIAL" "$(cat /run/events/.dnn-warning)" >> /probe/tmp
+    fi
     if [ -f /run/access.prom ]; then
         cat /run/access.prom >> /probe/tmp
     fi
@@ -175,7 +178,7 @@ while true; do
         passes=$((passes + 1))
         if [ "$passes" = "${N4_PROBES:-12}" ] && [ "$N4_DRILL" = repair ]; then
             sh /repair.sh "$LAB_TRIAL" n4 &
-        elif [ "$passes" = 12 ] && [ "$N6_DRILL" = repair ]; then
+        elif [ "$passes" = 12 ] && [ "$N6_DRILL" = repair ] && [ "${REHEARSAL:-0}" = 0 ]; then
             /sbin/ip netns exec dn sh /repair.sh "$LAB_TRIAL" n6 &
         elif [ "$passes" = 12 ] && [ "$N6_DRILL" = 1 ]; then
             echo "LAB: suspending private N6 echo replies for 25 seconds"

@@ -25,6 +25,9 @@ publish_checks() {
         echo "corescope_challenge_first_seconds $first"
         echo "corescope_challenge_second_seconds $second"
         echo "corescope_challenge_failed $failed"
+        if [ -n "${confirmed:-}" ]; then
+            echo "corescope_rehearsal_confirmed_seconds{trial=\"$LAB_TRIAL\"} $confirmed"
+        fi
     } > /run/challenge.next
     mv /run/challenge.next /run/challenge.prom
 }
@@ -34,6 +37,13 @@ baseline=$started
 first=0
 second=0
 failed=0
+if [ "${REHEARSAL:-0}" = target ]; then
+    sleep 6
+    request confirmation || exit 1
+    confirmed=$started
+    publish_checks
+    exit 0
+fi
 publish_checks
 echo "LAB: trial HTTP baseline passed"
 until grep -qs 'stage="committed"' /run/repair.prom; do sleep 2; done

@@ -74,9 +74,9 @@ while IFS= read -r line; do
     if [ -n "$quality" ]; then observe_quality; fi
     case "$line" in
         *'Ue requested DNN "'*'" Not Supported OR Not Subscribed in the Slice ('*'/amf/gmm-handler.c:'*)
-            # Keep this receipt private to the isolated fresh UE check. Dotfiles
+            # Keep this receipt private to the isolated checks. Dotfiles
             # are excluded from the ordinary event exporter in init.sh.
-            if [ "${ASSURE:-0}" = 1 ]; then
+            if [ "${ASSURE:-0}" = 1 ] || [ "${REHEARSAL:-0}" = dnn ]; then
                 date +%s > "$directory/.next"
                 mv "$directory/.next" "$directory/.dnn-warning"
             fi
